@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,12 +7,12 @@ name = "trirouter"
 version = "3.2.0"
 description = "One prompt router for Claude Code, OpenAI Codex and Google Antigravity: model, effort, parallel agents, skills, safety and queue protection per prompt."
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE.md"]
 requires-python = ">=3.10"
 dependencies = []
 keywords = ["claude-code", "codex-cli", "antigravity", "llm-router", "prompt-router", "ai-agent", "cli"]
 classifiers = [
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
@@ -33,13 +33,13 @@ Issues = "https://github.com/hajdu-patrik/trirouter/issues"
 Changelog = "https://github.com/hajdu-patrik/trirouter/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pyflakes>=3"]
+dev = ["pytest>=9", "pyflakes>=3"]
 
 [project.scripts]
 trirouter = "trirouter.cli:main"
 
-[tool.setuptools]
-packages = ["trirouter"]
+[tool.setuptools.packages.find]
+include = ["trirouter*"]
 
 [tool.setuptools.package-data]
 trirouter = ["config/*.json", "templates/agents/*.md", "skills/*/*"]

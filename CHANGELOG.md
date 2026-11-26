@@ -30,6 +30,8 @@ change, what changed rather than how; dates are ISO 8601.
   missing JEV key, and the CAUTION skills are counted (`trirouter skills` names them).
 - `setup` asks to move skills only when there is one to move.
 - `python -m trirouter` without a command shows the overview; only `python install.py` starts setup.
+- The package declares its license as an SPDX expression and builds without setuptools deprecation warnings
+  (setuptools 77 or newer); the test extra needs pytest 9.
 
 ### Fixed
 - README lists `providers` and `uninstall` among the everyday commands.
