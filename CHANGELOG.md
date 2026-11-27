@@ -36,7 +36,7 @@ change, what changed rather than how; dates are ISO 8601.
   Opus inside Antigravity; the Antigravity cross-check names the model actually available.
 - The local distilled model is judged on the whole decision (tier, delegated effort, web note) before it may skip
   JEV, never decides a research request, and an older model file is retrained.
-- The hook daemon loads the distilled model in the background after a start or a reload, so the first prompt
+- The hook daemon and the MCP server load the distilled model right after a start or a reload, so the first prompt
   does not wait for it.
 - JEV gets 1.2 s instead of 1.8 s before the local classifier decides, and a busy decision cache no longer delays
   the answer.
@@ -53,6 +53,8 @@ change, what changed rather than how; dates are ISO 8601.
 ### Fixed
 - Research requests ("nézz utána", "kutatás", "look it up", "research ...") are recognised, with or without accents,
   and keep the web-search note even when JEV files them as general requests.
+- Every form of the Hungarian "hiba" (error) counts as a coding word ("hibának", "hibaüzenet", "hibásan"), so
+  "nézz utána a hibának" is a bug, not a web search.
 - On Windows a log line that cannot get the file lock is skipped instead of overwriting another line, and the log
   readers skip a damaged line.
 - README lists `providers` and `uninstall` among the everyday commands.

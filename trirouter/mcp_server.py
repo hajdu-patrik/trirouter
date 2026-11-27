@@ -1,5 +1,6 @@
 """MCP stdio server for modes that run no hooks (Claude desktop Chat and Cowork); the tools live in mcp_tools and reload
 on the next call after a package source or config change."""
+import importlib
 import json
 import sys
 
@@ -13,8 +14,11 @@ RELOADER = HotReloader("trirouter", P.PKG, "mcp_tools", keep=("hotreload", "mcp_
 
 def handle(msg):
     """Answers one message with the freshest tools; a failed reload warns in the tool result and keeps the old code."""
+    before = RELOADER.module
     try:
         tools = RELOADER.current()
+        if tools is not before and not RELOADER.warning:
+            warm_model()
     except Exception as exc:  # noqa: BLE001 - the very first load failed (a half-edited module): the server stays up
         mid = msg.get("id")
         return None if mid is None else {"jsonrpc": "2.0", "id": mid,
@@ -23,6 +27,15 @@ def handle(msg):
     if RELOADER.warning and isinstance(reply, dict) and "result" in reply and reply["result"].get("content"):
         reply["result"]["content"][0]["text"] += f"\n\n(warning: {RELOADER.warning})"
     return reply
+
+
+def warm_model():
+    """Parses the distilled routing model right after a (re)load, so a route_prompt that follows an initialize or a
+    list request does not pay for it; in line, as stdio requests run one at a time. Never raises."""
+    try:
+        importlib.import_module(f"{RELOADER.package}.distill").warm()
+    except Exception:  # noqa: BLE001 - route_prompt then loads the model itself
+        pass
 
 
 def _handle(msg, tools):

@@ -108,6 +108,15 @@ def test_looking_into_a_bug_is_not_research(text):
     assert core.local_answers(text)["task"]["choice"] in ("code", "test")
 
 
+@pytest.mark.parametrize("text", [
+    "Nézz utána a login hibának", "A hibaüzenet szerint elfogyott a memória", "Mi van a hibával a buildben?",
+    "Hibásan számol az összegző", "Honnan jön ez a hibajelzés?",
+])
+def test_every_form_of_hiba_is_a_code_word(text):
+    assert core.local_answers(text)["task"]["choice"] in ("code", "test")
+    assert not core.asks_for_research(text)
+
+
 def test_research_note_is_not_lost_for_a_research_request_in_a_longer_text():
     text = "Szeretném, ha " + "nagyon alaposan " * 3 + "kutatnál a témában, hogy mivel lehetne a rendszert gyorsabbá tenni."
     assert core.local_answers(text)["task"]["choice"] == "research"

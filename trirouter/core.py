@@ -262,7 +262,7 @@ LOCAL_TASK_RE = {
             r"vegpont|fastapi|django|flask|node_modules|fuggoseg|\bdependenc|npm\b|\bpip\b|\bhook|\bconfig|\bcli\b|"
             r"\bbuild\b|\bregex|\bjson\b|\byaml\b|\bhtml\b|\bcss\b|\bbash\b|powershell|\bfix\b|javits|"
             r"pushol|architekt|microservice|mikroszolgaltatas|valida|konfigurac|felulir|\boverwrite\b|"
-            r"\bhib(a|at|ak|akat|aja|ajat|as)\b|\bjavis|\bgomb|hover|\bui\b|animaci|szerver|"
+            r"\bhiba\w*|\bhibas\w*|\bjavis|\bgomb|hover|\bui\b|animaci|szerver|"
             r"\blog(ok|okat|ot|ban)\b|lekerdez|traceback|nem mukodik|nem megy\b",
     "math": r"\bmatek|matematik|\bmath\b|oldd meg|\bsolve\b|egyenlet|\bequation\b|bizonyits|\bproof|\bprove\b|integral|deriv|"
             r"matrix|sajatertek|eigenvalue|valoszinuseg|probability|szamold ki|\bcalculate\b|hatarertek|\blimit\b|"

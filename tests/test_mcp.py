@@ -73,3 +73,33 @@ def test_get_skill_finds_a_skill_by_its_short_name_and_cuts_a_long_one(skills, m
     assert mcp_tools.tool_get_skill({"name": "plugin:demo"})[0].endswith("# Demo\n...[truncated]")
     assert "could not read" in mcp_tools.tool_get_skill({"name": "gone"})[0]
     assert mcp_tools.tool_get_skill({"name": "nope"}) == ("Unknown skill 'nope'. Use list_skills.", True)
+
+
+class FakeReloader:
+    package, warning = "trirouter", ""
+
+    def __init__(self, modules):
+        self.modules, self.module = list(modules), None
+
+    def current(self):
+        self.module = self.modules.pop(0) if self.modules else self.module
+        return self.module
+
+
+def test_the_routing_model_is_warmed_after_each_load_only(monkeypatch):
+    warmed = []
+    monkeypatch.setattr(mcp_server, "RELOADER", FakeReloader([mcp_tools, mcp_tools]))
+    monkeypatch.setattr(mcp_server, "warm_model", lambda: warmed.append(1))
+    ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+    mcp_server.handle(ping)                  # first load
+    mcp_server.handle(ping)                  # same module: no warm-up
+    assert len(warmed) == 1
+    mcp_server.RELOADER.modules = [json]     # a hot reload brings another module object
+    mcp_server.handle(ping)
+    assert len(warmed) == 2
+
+
+def test_a_failing_warm_up_is_swallowed(monkeypatch):
+    from trirouter import distill
+    monkeypatch.setattr(distill, "warm", lambda: 1 / 0)
+    mcp_server.warm_model()  # never raises
