@@ -106,6 +106,7 @@ def log_text(rows):
 
 
 def test_session_model_line_hints_the_cheaper_main_model_above_half(tmp_path, monkeypatch, capsys):
+    monkeypatch.setitem(doctor.P.PATHS, "claude_settings", tmp_path / "settings.json")  # no default model set
     write_logs(tmp_path, monkeypatch, routing=log_text(share_rows(NOW, 6, 4)))
     doctor.report_session_model(NOW)
     out = capsys.readouterr().out
@@ -120,3 +121,14 @@ def test_session_model_line_is_a_plain_fact_at_or_below_half(tmp_path, monkeypat
     (tmp_path / "logs" / "routing.jsonl").write_text("", encoding="utf-8")
     doctor.report_session_model(NOW)
     assert "no Claude prompt logged" in capsys.readouterr().out
+
+
+def test_session_model_line_says_the_sessions_were_switched_by_hand_when_sonnet_is_the_default(tmp_path, monkeypatch,
+                                                                                               capsys):
+    settings = tmp_path / "settings.json"
+    settings.write_text('{"model": "sonnet"}', encoding="utf-8")
+    monkeypatch.setitem(doctor.P.PATHS, "claude_settings", settings)
+    write_logs(tmp_path, monkeypatch, routing=log_text(share_rows(NOW, 6, 4)))
+    doctor.report_session_model(NOW)
+    out = capsys.readouterr().out
+    assert "already start on sonnet" in out and "switched by hand" in out and "--main" not in out

@@ -18,7 +18,8 @@ change, what changed rather than how; dates are ISO 8601.
 - `remote --add-folder NAME=DIR` / `--remove-folder NAME` give several folders their own Claude Remote Control server,
   each opening its own named session at logon with `--start-session=on`.
 - `doctor` and `models` warn when a model named in the routing targets is no longer available and name its substitute.
-- `doctor` shows how many recent Claude prompts ran in an Opus or Fable session and points to `models --main=sonnet`.
+- `doctor` shows how many recent Claude prompts ran in an Opus or Fable session and points to `models --main=sonnet`,
+  or says the sessions were switched by hand when Sonnet already is the default.
 - A `PostToolUse` hook logs the model each subagent really ran on; the guard log records the session's effort
   (run `setup` again to add the hook).
 - The routing evaluation also checks skill selection, against a fixed sample catalog.

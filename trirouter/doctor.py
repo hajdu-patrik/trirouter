@@ -352,7 +352,10 @@ def report_session_model(now=None):
         return
     pct = round(100 * costly / total)
     detail = f"last {SESSION_MODEL_DAYS} days: {costly}/{total} Claude prompts ({pct}%) ran in an opus or fable session"
-    if pct > OPUS_SHARE_HINT_PCT:
+    default = core.claude_family(P.read_json(P.PATHS["claude_settings"], {}, "utf-8-sig", dict).get("model"))
+    if pct > OPUS_SHARE_HINT_PCT and default in ("haiku", "sonnet"):
+        detail += f" - new sessions already start on {default}: these were switched by hand (/model or the app's menu)"
+    elif pct > OPUS_SHARE_HINT_PCT:
         detail += f" - sessions on sonnet cost less, the router still escalates: {P.command_hint('models --main=sonnet')}"
     line(pct <= OPUS_SHARE_HINT_PCT, "Claude session model", detail)
 
