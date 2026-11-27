@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Router quality through the full core.route pipeline: `python eval/eval_router.py [csv ...]` on the hu / en / real
-prompt sets; exits 1 if a target (task and tier accuracy, safety recall, reply language) is missed."""
+prompt sets and the skill-pick set (skill_prompts.csv against the fixed catalog skill_catalog.json); exits 1 if a
+target (task and tier accuracy, safety recall, reply language, skill pick) is missed."""
 import csv
 import operator
 import os
@@ -21,6 +22,9 @@ os.environ.update(ROUTER_DISTILLED="0", ROUTER_BACKEND="local", TRIROUTER_HOME=_
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from trirouter import core  # noqa: E402
+
+SKILL_CATALOG = ROOT / "eval" / "skill_catalog.json"
+SKILL_TARGETS = {"pick": 1.0, "candidates": 0.9}
 
 # level0_delegated (share of all prompts): level-0 prompts whose expected tier is the inline `main` but
 # which the final routing outcome hands to a subagent / another tool.
@@ -169,11 +173,48 @@ def evaluate(path):
     return ok
 
 
+def skill_row(r):
+    """One skill prompt through core.route. `commits` 0: the pre-filter must offer the skill, the keyword classifier
+    need not pick it (that is JEV's call)."""
+    d = core.route(r["prompt"], "claude")[0]
+    want = "" if r["skill"] == "none" else r["skill"]
+    return {"id": r["id"], "prompt": r["prompt"], "expected": want, "picked": d.get("skill") or "",
+            "offered": want in d.get("skill_candidates", []) if want else None, "commits": int(r["commits"])}
+
+
+def skill_verdict(out):
+    pick = fmean(o["picked"] == o["expected"] for o in out if o["commits"])
+    wanted = [o for o in out if o["expected"]]
+    offered = fmean(o["offered"] for o in wanted)
+    print(f"Skill pick:           {pick:.0%}  ({sum(o['commits'] for o in out)} prompts the classifier must decide, "
+          f"{sum(not o['expected'] for o in out)} of them with no skill)")
+    print(f"Skill offered:        {offered:.0%}  ({len(wanted)} prompts with an expected skill)")
+    print_prompts("PICK", [o for o in out if o["commits"] and o["picked"] != o["expected"]])
+    print_prompts("NOT OFFERED", [o for o in wanted if not o["offered"]])
+    ok = pick >= SKILL_TARGETS["pick"] and offered >= SKILL_TARGETS["candidates"]
+    print("RESULT:               " + ("PASS" if ok else "FAIL")
+          + f"  (targets: pick>={SKILL_TARGETS['pick']:.0%}, offered>={SKILL_TARGETS['candidates']:.0%})")
+    return ok
+
+
+def evaluate_skills(path):
+    """The skill-pick set, against the fixture catalog instead of the (empty) one of the other sets."""
+    name = Path(path).stem
+    real_catalog, core.catalog.CATALOG = core.catalog.CATALOG, SKILL_CATALOG
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as fh:
+            out = [skill_row(r) for r in csv.DictReader(fh)]
+    finally:
+        core.catalog.CATALOG = real_catalog
+    print(f"\n=== {name}  ({len(out)} prompts, catalog: {SKILL_CATALOG.name})")
+    return skill_verdict(out)
+
+
 def main(paths):
-    failed = [p for p in paths if not evaluate(p)]  # every file is reported, even after a failure
-    return 1 if failed else 0
+    failed = [p for p in paths if not (evaluate_skills if Path(p).stem.startswith("skill_") else evaluate)(p)]
+    return 1 if failed else 0  # every file is reported, even after a failure
 
 
 if __name__ == "__main__":
-    default = [str(ROOT / "eval" / f"{n}_prompts.csv") for n in ("hu", "en", "real")]
+    default = [str(ROOT / "eval" / f"{n}_prompts.csv") for n in ("hu", "en", "real", "skill")]
     sys.exit(main(sys.argv[1:] or default))

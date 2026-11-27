@@ -316,7 +316,8 @@ def handle(provider, hook_event_name, raw):
     if hook_event_name in STOP_EVENTS:
         return stop_output(provider, hook_event_name, raw)
     by_event = {"SubagentStart": subagent_start_output, "SessionStart": session_start_output,
-                "PostModelSwitch": model_switch_output, "PreToolUse": pre_tool_use_output}
+                "PostModelSwitch": model_switch_output, "PreToolUse": pre_tool_use_output,
+                "PostToolUse": post_tool_use_output}
     if hook_event_name in by_event:
         return by_event[hook_event_name](provider, raw)
     return prompt_output(provider, hook_event_name, raw)
@@ -417,28 +418,105 @@ def deny_text(budget):
             "agents, simply call the tool again: the retry is allowed.")
 
 
+# Agents that only stand in for a tool (web-fetch is the one way to read a page in some sessions): never counted
+# against the budget, never denied, never given another model.
+TOOL_PROXY_AGENTS = frozenset({"web-fetch", "Explore", "claude-code-guide", "statusline-setup"})
+INHERITING_BUILTINS = frozenset({"general-purpose", "Plan"})  # built-in agents that run on the session's model
+WORKER_RE = re.compile(r"^[a-z0-9]+-worker-[a-z]+$")  # trirouter's own workers: their definition pins the model
+AGENT_FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")  # a plain file name; a plugin agent has a colon
+FRONTMATTER_MODEL_RE = re.compile(r"^model\s*:\s*(.*?)\s*$")
+_PINS_CACHE = {}  # agent file -> ((mtime_ns, size), pins a model); re-read when the file changes
+PINS_CACHE_MAX = 256
+
+
+def _tool_input(payload):
+    return payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+
+
+def _agent_type(tool_input):
+    return _text(tool_input.get("subagent_type")) or "general-purpose"
+
+
+def _effort(payload):
+    """The session's reasoning effort a tool-use event reports (`effort.level`), or None."""
+    effort = payload.get("effort")
+    return _text(effort.get("level")) if isinstance(effort, dict) else None
+
+
+def frontmatter_model(text):
+    """The `model:` value of an agent definition's frontmatter ('' when it names none), None without frontmatter."""
+    lines = text.split("\n")
+    if lines[0].strip() != "---":
+        return None
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        m = FRONTMATTER_MODEL_RE.match(line.rstrip("\r"))
+        if m:
+            return m.group(1).split(" #")[0].strip().strip("\"'").lower()
+    return ""
+
+
+def _pins_model(path):
+    """True when the agent file pins a model (or cannot be read), False when it inherits, None when it is missing."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    stamp = (st.st_mtime_ns, st.st_size)
+    cached = _PINS_CACHE.get(path)
+    if cached and cached[0] == stamp:
+        return cached[1]
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as f:
+            model = frontmatter_model(f.read(16384))
+    except OSError:
+        return True
+    pins = model is None or model not in ("", "inherit")
+    if len(_PINS_CACHE) >= PINS_CACHE_MAX:
+        _PINS_CACHE.clear()
+    _PINS_CACHE[path] = (stamp, pins)
+    return pins
+
+
+def inherits_session_model(agent_type, cwd):
+    """True for an agent that runs on the session's model: Plan, general-purpose, or a project / user definition
+    whose frontmatter pins no model. Our workers, tool proxies and unknown (plugin) agents: False."""
+    if agent_type in INHERITING_BUILTINS:
+        return True
+    if agent_type in TOOL_PROXY_AGENTS or WORKER_RE.match(agent_type) or not AGENT_FILE_RE.match(agent_type):
+        return False
+    for path in P.claude_agent_files(agent_type, cwd):
+        pins = _pins_model(path)
+        if pins is not None:
+            return not pins
+    return False
+
+
 @guarded(None)
 def agent_guard(payload):
     """PreToolUse for the Agent tool -> the hook output (a dict) or None. Over the prompt's subagent budget the first
-    call is denied; a general-purpose call without a model gets the routed worker's family."""
+    call is denied; an agent on the session's model without an explicit one gets the routed worker's family."""
     if not isinstance(payload, dict) or payload.get("agent_id") or payload.get("tool_name") not in AGENT_TOOLS:
         return None
     prompt_id = _text(payload.get("prompt_id"))
-    if not prompt_id or not guard_enabled():
+    tool_input = _tool_input(payload)
+    agent_type = _agent_type(tool_input)
+    if not prompt_id or agent_type in TOOL_PROXY_AGENTS or not guard_enabled():
         return None
     verdict, entry = queue_state.update_prompt(core.STATE_DIR, prompt_id, _count_agent_call)
     if verdict is None:
         return None  # no router decision for this prompt (not routed, #norouter, expired)
-    tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
-    agent_type = tool_input.get("subagent_type") or "general-purpose"
+    effort = _effort(payload)
     record = {"ts": _now(), "session": _short_hash(_session_id(payload)), "prompt_id": prompt_id,
-              "agent_type": agent_type, "budget": entry.get("budget"), "calls": entry.get("calls")}
+              "agent_type": agent_type, "budget": entry.get("budget"), "calls": entry.get("calls"),
+              **({"effort": effort} if effort else {})}
     if verdict == "deny":
         log({**record, "action": "deny"}, GUARD_LOG)
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                        "permissionDecisionReason": deny_text(entry.get("budget", 0))}}
-    family = entry.get("family")
-    if family and agent_type == "general-purpose" and not tool_input.get("model"):
+    family = entry.get("family")  # the routed worker's family after the cost cap; None when nothing is delegated
+    if family and not tool_input.get("model") and inherits_session_model(agent_type, _text(payload.get("cwd"))):
         log({**record, "action": "model", "model": family}, GUARD_LOG)
         # No permissionDecision: the normal rules still apply and the model in updatedInput takes effect without an
         # "allow". updatedInput replaces the whole input, hence the copy of every original field.
@@ -449,6 +527,37 @@ def agent_guard(payload):
 def pre_tool_use_output(provider, raw):
     out = agent_guard(_json_object(raw)) if provider == "claude" else None
     return json.dumps(out) if out else ""
+
+
+MODELS_USED_MAX = 1000  # characters of JSON: a larger modelsUsed is not logged
+
+
+def _small_json(value):
+    if not isinstance(value, (str, list, dict)) or not value:
+        return None
+    return value if len(json.dumps(value, ensure_ascii=False)) <= MODELS_USED_MAX else None
+
+
+def subagent_model_record(payload):
+    """The subagents.jsonl row of a finished Agent call: requested and actually used model(s), at the top level of
+    the payload or in tool_response."""
+    tool_input = _tool_input(payload)
+    response = payload.get("tool_response") if isinstance(payload.get("tool_response"), dict) else {}
+    record = {"ts": _now(), "provider": "claude", "event": "PostToolUse", "session": _short_hash(_session_id(payload)),
+              "prompt_id": _text(payload.get("prompt_id")), "agent_type": _agent_type(tool_input),
+              "requested_model": _text(tool_input.get("model")),
+              "resolved_model": _text(payload.get("resolvedModel")) or _text(response.get("resolvedModel")),
+              "models_used": _small_json(payload.get("modelsUsed")) or _small_json(response.get("modelsUsed")),
+              "effort": _effort(payload)}
+    return {k: v for k, v in record.items() if v is not None}
+
+
+def post_tool_use_output(provider, raw):
+    """PostToolUse for the Agent tool: logs which model the subagent really ran on."""
+    payload = _json_object(raw, {})
+    if provider == "claude" and payload.get("tool_name") in AGENT_TOOLS:
+        log(subagent_model_record(payload), SUBAGENT_LOG)
+    return ""
 
 
 @guarded(0)

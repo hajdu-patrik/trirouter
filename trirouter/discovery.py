@@ -540,6 +540,42 @@ def last_check():
     return (state["last_run"], state.get("changed"), state.get("results") or {}) if state.get("last_run") else None
 
 
+def named_models():
+    """{(tool, model): [where, ...]}: the models targets.json names; a `cli:` tier and a verify line name another
+    tool's model, and claude-chat names the same models as claude."""
+    named = {}
+
+    def add(tool, model, where):
+        if model:
+            named.setdefault((tool, model), []).append(where)
+
+    for provider, cfg in core.load_json("targets.json", {}).items():
+        if not isinstance(cfg, dict) or core.base_provider(provider) != provider:
+            continue
+        add(provider, cfg.get("machine_default_model"), f"{provider} default")
+        for tier, spec in (cfg.get("tiers") or {}).items():
+            if isinstance(spec, dict):
+                add(core.tier_provider(tier, provider), spec.get("model"), f"{provider} {tier}")
+        for tool, text in (cfg.get("verify") or {}).items():
+            add(tool, core.verify_pinned_model(tool, str(text))[0], f"{provider} verify {tool}")
+    return named
+
+
+def check_targets():
+    """(how many models targets.json names, one warning per model its tool does not offer): the router uses the
+    closest offered model instead, which may belong to another vendor."""
+    named, warnings = named_models(), []
+    for (tool, model), where in named.items():
+        pool = core.models_for(tool)
+        if not pool or model in pool:
+            continue
+        substitute = core.available_model(tool, model, pool)
+        vendor = " (another vendor)" if core.model_vendor(substitute) != core.model_vendor(model) else ""
+        warnings.append(f"{model} ({LABELS.get(tool, tool)}; {', '.join(where)}) is not available: the router uses "
+                        f"{substitute}{vendor} instead - look for newer models with {P.command_hint('models --discover')}")
+    return len(named), warnings
+
+
 def run_scheduled():
     if not wait_lock():
         return

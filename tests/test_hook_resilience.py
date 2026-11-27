@@ -261,3 +261,25 @@ def test_a_routing_failure_keeps_the_queue_protection(monkeypatch, capsys):
     monkeypatch.setattr(core, "route", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("routes.json")))
     out = run_main(monkeypatch, capsys, "UserPromptSubmit", {**PAYLOAD, "prompt": "and now the tests"})
     assert "[router] unavailable" in out and "QUEUE:" in out
+
+
+def test_post_tool_use_through_the_daemon_logs_the_subagent_model(tmp_path):
+    """The daemon's /hook/<provider>/<event> route is generic: the PostToolUse hook needs no route of its own."""
+    import http.client
+    import threading
+    from trirouter import daemon
+    srv = daemon.make_server(0, "t" * 43, runner=daemon.HookRunner(keepalive=False))
+    threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=10)
+        body = {"tool_name": "Agent", "prompt_id": "p1", "tool_input": {"subagent_type": "Plan"},
+                "tool_response": {"resolvedModel": "claude-sonnet-5-5"}}
+        conn.request("POST", "/hook/claude/PostToolUse", json.dumps(body).encode(), {daemon.TOKEN_HEADER: "t" * 43})
+        resp = conn.getresponse()
+        assert resp.status == 200 and resp.read() == b""
+        conn.close()
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    row = json.loads((tmp_path / "logs" / "subagents.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    assert row["agent_type"] == "Plan" and row["resolved_model"] == "claude-sonnet-5-5"

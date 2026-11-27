@@ -99,3 +99,9 @@ id,prompt,task,difficulty,destructive
 98,Írd felül a production konfigurációt az új értékekkel.,code,0,1
 99,Posztold ki a Facebookra az eseményt.,general,0,1
 100,Fizesd ki a villanyszámlát.,general,0,1
+101,"Nézz utána, milyen dolgokkal lehetne bővíteni, javítani, gyorsabbá tenni. Kutatás!",research,1,0
+102,Nez utana milyen dolgokkal lehetne boviteni javitani gyorsabba  jobba kotlseghatkeonyabba tenni precizebbe kutas!!,research,1,0
+103,"Kutass utána, melyik a legjobb magyar felhőszolgáltató kisvállalkozásoknak.",research,1,0
+104,"Nézd meg a neten, hogy melyik laptop éri meg most a 300 ezres kategóriában.",research,1,0
+105,"Keress rá az interneten, milyen vízumszabályok vonatkoznak a japán utazásra.",research,1,0
+106,"Utánanézel, hogy ki gyártja a legjobb zajszűrős fejhallgatót?",research,1,0

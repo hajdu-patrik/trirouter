@@ -131,8 +131,9 @@ def test_install_hooks_idempotent_and_uninstall(tmp_path, monkeypatch):
     assert s["model"] == "sonnet"
     assert len(s["hooks"]["Stop"]) == 2                                # foreign hook kept, ours added
     assert set(s["hooks"]) == {"UserPromptSubmit", "Stop", "StopFailure", "SessionEnd", "SubagentStart", "SessionStart",
-                               "PostModelSwitch", "PreToolUse"}
+                               "PostModelSwitch", "PreToolUse", "PostToolUse"}
     assert [g.get("matcher") for g in s["hooks"]["PreToolUse"]] == ["^(Agent|Task)$"]   # the Agent tool only
+    assert [g.get("matcher") for g in s["hooks"]["PostToolUse"]] == ["^(Agent|Task)$"]
     assert "matcher" not in s["hooks"]["PostModelSwitch"][0]
     assert set(json.loads(paths["codex_hooks"].read_text())["hooks"]) == {"UserPromptSubmit", "Stop"}
     agy = json.loads(paths["agy_hooks"].read_text())
@@ -368,3 +369,20 @@ def test_removing_claude_models_without_a_settings_file_creates_none(tmp_path):
     w = install_hooks.Writer(True)
     install_hooks.claude_model_settings(w, "off", "off", path=tmp_path / "settings.json")
     assert w.changes == 0 and not (tmp_path / "settings.json").exists()
+
+
+def test_an_older_install_gains_the_post_tool_use_hook_and_keeps_foreign_ones(tmp_path):
+    settings = tmp_path / "settings.json"
+    old = {e: [{"hooks": [install_hooks.hook_entry("claude", e)]}] for e in install_hooks.HOOK_EVENTS["claude"][:-1]}
+    foreign = {"matcher": "Bash", "hooks": [{"type": "command", "command": "audit-bash"}]}
+    settings.write_text(json.dumps({"hooks": {**old, "PostToolUse": [foreign]}}), encoding="utf-8")
+    w = install_hooks.Writer(True)
+    install_hooks.claude_codex_hooks(settings, "claude", w, transport="command")
+    assert w.changes == 1                                            # shown and written as one change
+    groups = json.loads(settings.read_text(encoding="utf-8"))["hooks"]["PostToolUse"]
+    assert groups[0] == foreign and groups[1]["matcher"] == "^(Agent|Task)$"
+    assert groups[1]["hooks"][0]["command"].endswith("claude PostToolUse")
+    codex = tmp_path / "codex-hooks.json"
+    codex.write_text(json.dumps({"hooks": {"PostToolUse": [foreign]}}), encoding="utf-8")
+    install_hooks.claude_codex_hooks(codex, "codex", install_hooks.Writer(True), transport="command")
+    assert json.loads(codex.read_text(encoding="utf-8"))["hooks"]["PostToolUse"] == [foreign]  # Codex: not ours

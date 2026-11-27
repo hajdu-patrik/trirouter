@@ -82,6 +82,51 @@ def test_local_task(text, task):
     assert core.local_answers(text)["task"]["choice"] == task
 
 
+RESEARCH_REQUESTS = [
+    "Nez utana milyen dolgokkal lehetne boviteni javitani gyorsabba  jobba kotlseghatkeonyabba tenni precizebbe kutas!!",
+    "Nézz utána, milyen dolgokkal lehetne bővíteni, javítani, gyorsabbá tenni. Kutatás!",
+    "Kutass utána, melyik a legjobb magyar felhőszolgáltató", "Nézd meg a neten, melyik laptop éri meg",
+    "Keress rá az interneten a japán vízumszabályokra", "Utánanézel, ki gyártja a legjobb fejhallgatót?",
+    "Research which vector databases are worth adopting", "Look up how other companies shorten onboarding emails",
+    "Search the web for the visa rules of Japan", "Find out about the best noise-cancelling headphones",
+    "Look into ways to make our signup page convert better",
+]
+
+
+@pytest.mark.parametrize("text", RESEARCH_REQUESTS)
+def test_research_requests_are_classified_as_research_with_the_web_note(text):
+    assert core.local_answers(text)["task"]["choice"] == "research"
+    d, rendered, _, _ = core.route(text, "claude")
+    assert d["task"] == "research" and "needs current information: use web search" in rendered
+
+
+@pytest.mark.parametrize("text", [
+    "Nézz utána, miért nem működik a login", "Look into this error in the build", "Look up the function in utils.py",
+    "Find out what the tests expect from the parser", "Utánanézel, mi a hiba a loginnál?",
+])
+def test_looking_into_a_bug_is_not_research(text):
+    assert core.local_answers(text)["task"]["choice"] in ("code", "test")
+
+
+def test_research_note_is_not_lost_for_a_research_request_in_a_longer_text():
+    text = "Szeretném, ha " + "nagyon alaposan " * 3 + "kutatnál a témában, hogy mivel lehetne a rendszert gyorsabbá tenni."
+    assert core.local_answers(text)["task"]["choice"] == "research"
+
+
+@pytest.mark.parametrize("text", RESEARCH_REQUESTS)
+def test_an_explicit_research_request_keeps_the_web_note_when_the_classifier_says_general(text):
+    answers = core.local_answers("Írj egy rövid levelet")  # a classifier verdict without any web signal
+    assert answers["task"]["choice"] == "general" and answers["needs_web"]["noul"] < 0.5
+    d = core.decide(answers, core.for_provider(core.load_json("routes.json", {}), "claude", {}), prompt=text)
+    assert core.WEB_NOTE in d["notes"]
+
+
+@pytest.mark.parametrize("text", ["Look into this error in the build", "Írj egy rövid levelet",
+                                  "Nézz utána, miért nem működik a login"])
+def test_a_bug_or_a_plain_task_is_no_research_request(text):
+    assert not core.asks_for_research(text)
+
+
 def test_all_files_of_a_folder_is_not_long_context():
     assert core.local_answers("Töröld a logs mappa összes fájlját.")["long_context"]["noul"] < 0.5
     assert core.local_answers("Olvasd át a teljes kódbázist")["long_context"]["noul"] > 0.5

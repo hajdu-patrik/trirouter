@@ -17,10 +17,11 @@ API_URL = os.environ.get("TYPESAFE_API_URL", "https://api.typesafe.ai/v1/systemo
 JEV_MODEL = os.environ.get("JEV_MODEL", "jev-1.13.0")
 OPENROUTER_URL = os.environ.get("JEV_OPENROUTER_URL", "https://openrouter.ai/api/v1/systemone")
 OPENROUTER_JEV_MODEL = os.environ.get("JEV_OPENROUTER_MODEL", "jev-1.13")  # OpenRouter takes the bare id
-TIMEOUT_S = platforms.env_number("JEV_TIMEOUT", 1.8)  # the hook runs before every prompt: fail fast to the local classifier
+TIMEOUT_S = platforms.env_number("JEV_TIMEOUT", 1.2)  # the hook runs before every prompt: fail fast to the local classifier
 MIN_CONF = platforms.env_number("ROUTER_MIN_CONFIDENCE", 0.6)
 DESTRUCTIVE_T = platforms.env_number("ROUTER_DESTRUCTIVE_THRESHOLD", 0.3)
 LONG_CTX_T = platforms.env_number("ROUTER_LONG_CONTEXT_THRESHOLD", 0.7)
+WEB_NOTE = "needs current information: use web search"
 MAX_STATE_CHARS = 6000  # well under JEV's 32k-token limit: long states degrade its answers
 MAX_RESPONSE_BYTES = 256 * 1024  # a JEV answer is a few KB: more is not an answer
 CLASSIFY_MAX_CHARS = 20_000  # classification reads the first and last this many characters of the user's own text
@@ -28,6 +29,7 @@ SKILL_CANDIDATES = platforms.env_number("ROUTER_SKILL_CANDIDATES", 5, int)
 SKILL_DESC_CHARS = 120  # per skill description sent to the classifier: request size is latency
 CACHE_MAX = 128  # decision cache entries (classifier answers by prompt hash)
 CACHE_TTL_S = 24 * 3600
+CACHE_LOCK_WAIT_S = 0.2  # a decision-cache write waits this long for its lock at most (the store default is seconds)
 JEV_FAILURES = 2      # failures in a row that open the circuit breaker ...
 JEV_COOLDOWN_S = 60   # ... for this long: every prompt is decided locally instead of each paying the timeout
 LOCAL_CONFIDENT = 0.9  # local task confidence at which the network call is skipped
@@ -247,6 +249,9 @@ def is_drafting(prompt):
 
 
 # Local keyword classifier (Hungarian + English, accent-stripped). Its answers have JEV's shape.
+# The user asks for research in so many words: the web note is added whoever classified the prompt.
+RESEARCH_REQUEST_RE = (r"\bkutat|\bkutas|\bresearch\b|search (the )?(web|online|internet)|"
+                       r"\bkeres[sd] (meg )?(a )?(neten|interneten|weben|online)|\bnezd meg (a )?(neten|interneten|weben)")
 LOCAL_TASK_RE = {
     "test": r"\bteszt|pytest|unit ?test|unittest|\bjest\b|vitest|playwright|cypress|coverage|lefedettseg|\btests?\b|"
             r"\bmock|assert|\bqa\b|\bspec\b|\btesting\b",
@@ -271,7 +276,7 @@ LOCAL_TASK_RE = {
                 r"mennyibe kerul|holnap|\btomorrow\b|\btoday\b|idojaras|\bweather\b|hany fok|\bara\b|\bprice\b|exchange rate|"
                 r"ki (a|az) (jelenlegi )?\w+ (elnoke|vezerigazgatoja|miniszterelnoke)|who is the current \w+|"
                 r"\bthis (week|month|year)\b|\bezen a heten\b|\bidei\b|\bcost\b|how much (does|is|do|can)|\bright now\b|"
-                r"milyen ido lesz",
+                r"milyen ido lesz|" + RESEARCH_REQUEST_RE,
     "qa": r"^(mi|mik|ki|kik|mikor|hol|miert|hogyan|hany|melyik|mennyi|what|who|when|where|why|how|is|are|does|do)\b|"
           r"magyarazd|mit jelent|mi az a|\bexplain|what (does|is)|what's the difference|kulonbseg|difference between|"
           r"szerinted|jobb mint|better than|hogy(an)? tudom|\bshould i\b|how (do|can) i\b",
@@ -280,6 +285,9 @@ LOCAL_TASK_RE = {
                r"\bnote\b|\bemail\b|\bdraft\b|\btranslate\b|forditsd|\bprezentac|\bpresentation\b|\btablazat|spreadsheet|"
                r"kuldj|uzenet|\bsend\b|\bmessage\b|\bslack\b|csatorna",
 }
+# "Look into it" is also what one says about a bug: it counts as research only when no code or test word is in the prompt.
+RESEARCH_SOFT_RE = (r"\bnez[zd]? utana|\butananez|\bkeress ra\b|\blook (it |this |that )?up\b|\blook into\b|"
+                    r"\bfind out (about|more|what|who|when|where|how (much|many))\b")
 # Extra weight: "what is a/an X" and "the difference between X and Y" are defining questions and outrank the tech
 # words they name. "what is THE latest ..." is research, so the pattern stays this narrow.
 LOCAL_TASK_STRONG_RE = {
@@ -338,11 +346,21 @@ def local_agents_answer(t, level):
     return {"choice": str(extra), "confidence": 0.75}
 
 
+def asks_for_research(prompt):
+    """An explicit research request ("nezz utana", "look it up", "kutatas"); the soft verbs only without code words."""
+    t = lang.fold(prompt)
+    if re.search(RESEARCH_REQUEST_RE, t):
+        return True
+    return bool(re.search(RESEARCH_SOFT_RE, t)) and not re.search(LOCAL_TASK_RE["code"] + "|" + LOCAL_TASK_RE["test"], t)
+
+
 def local_answers(prompt):
     t = lang.fold(prompt)
     scores = {k: len(re.findall(p, t)) for k, p in LOCAL_TASK_RE.items()}
     for k, p in LOCAL_TASK_STRONG_RE.items():
         scores[k] += len(re.findall(p, t))
+    if not scores["code"] and not scores["test"]:
+        scores["research"] += len(re.findall(RESEARCH_SOFT_RE, t))
     ranked = sorted(LOCAL_PRIORITY, key=lambda k: (-scores[k], LOCAL_PRIORITY.index(k)))
     top, second = ranked[0], ranked[1]
     if scores[top] == 0:
@@ -548,16 +566,52 @@ def _catalog_role(provider, model_id):
     return (entry.get("role") if isinstance(entry, dict) else None) or "balanced"
 
 
+def model_vendor(model_id):
+    """'gemini' for gemini-3.1-pro, 'claude' for claude-opus-5-5; '' for a bare alias such as `opus`."""
+    head, dash, _ = str(model_id).partition("-")
+    return head if dash else ""
+
+
 def available_model(provider, model_id, models=None):
-    """`model_id` while it is selectable, else the closest selectable model of the provider: the same role first, then
-    the nearest role (ties to the stronger), in catalog order; with none selectable, `model_id` unchanged."""
+    """`model_id` while it is selectable, else the closest selectable one: same vendor first (Antigravity also offers
+    Claude and GPT), then the nearest role (ties to the stronger), in catalog order; none selectable: unchanged."""
     models = models_for(provider) if models is None else models
     if not model_id or not models or model_id in models:
         return model_id
     rank = {r: i for i, r in enumerate(ROLE_ORDER)}
     want = rank.get(_catalog_role(provider, model_id), 1)
-    return min(models, key=lambda m: (abs(rank.get(models[m].get("role"), 1) - want),
+    vendor = model_vendor(model_id)
+    return min(models, key=lambda m: (model_vendor(m) != vendor, abs(rank.get(models[m].get("role"), 1) - want),
                                       -rank.get(models[m].get("role"), 1)))
+
+
+VERIFY_MODEL_RE = re.compile(r"(--model\s+`?)([\w.:/-]+)")
+
+
+def _catalog_ids(provider):
+    catalog = for_provider(load_json("models.json", {}), provider, {})
+    return [m["id"] for m in catalog.get("models", [])] + list(model_overrides().get(provider) or {})
+
+
+def verify_pinned_model(tool, text):
+    """(model id, effort suffix) a verify line pins with `--model`; for Antigravity the slug is id + '-' + effort."""
+    found = VERIFY_MODEL_RE.search(text)
+    slug = found.group(2) if found else ""
+    model = max((i for i in _catalog_ids(tool) if slug == i or slug.startswith(i + "-")), key=len, default=None)
+    return model, (slug[len(model) + 1:] if model else "")
+
+
+def verify_text(tool, text):
+    """The verify line with its pinned model swapped for available_model() when the tool no longer offers it."""
+    model, effort = verify_pinned_model(tool, text)
+    models = models_for(tool)
+    sub = available_model(tool, model, models) if model else model
+    if not sub or sub == model:
+        return text
+    template = models[sub].get("slug") or "{id}"
+    effort = clamp_effort(effort or None, models[sub].get("levels") or [])
+    slug = template.format(id=sub, effort=effort) if effort or "{effort}" not in template else sub
+    return VERIFY_MODEL_RE.sub(lambda m: m.group(1) + slug, text, count=1)
 
 
 def effort_levels_for(provider):
@@ -637,15 +691,18 @@ def ask_jev(prompt, questions):
         raise RuntimeError("no JEV access (a TypeSafe token or an OpenRouter key: trirouter setup --jev-token-stdin)")
     _, url, key, model = endpoint
     import urllib.parse
-    import urllib.request  # lazy: the network stack is only paid for when JEV is actually called
     parts = urllib.parse.urlsplit(url)
     if parts.scheme != "https" and parts.hostname not in LOOPBACK:
         raise RuntimeError("the JEV endpoint must use https")
     body = json.dumps({"state": secret.redact(prompt)[:MAX_STATE_CHARS], "model": model,
                        "questions": questions}).encode("utf-8")
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
-    post = _post_keepalive if KEEPALIVE and not urllib.request.getproxies().get(parts.scheme) else _post_once
-    return json.loads(_within(TIMEOUT_S, lambda: post(url, body, headers)).decode("utf-8"))
+
+    def call():
+        import urllib.request  # lazy: only paid for when JEV is called, and inside the time bound
+        post = _post_keepalive if KEEPALIVE and not urllib.request.getproxies().get(parts.scheme) else _post_once
+        return post(url, body, headers)
+    return json.loads(_within(TIMEOUT_S, call).decode("utf-8"))
 
 
 def _within(seconds, fn):
@@ -844,7 +901,14 @@ def validate_answers(answers, questions):
 
 # Decision cache: the classifier's answers by hash of the exact request (channel, model, state text, questions), so a
 # repeated prompt costs no network call.
-ANSWERS = store.Store("answer_cache", ttl=CACHE_TTL_S, limit=CACHE_MAX)
+class _CacheStore(store.Store):
+    """A busy lock costs the cache write, not the prompt: only CACHE_LOCK_WAIT_S is waited for it."""
+
+    def lock(self, path):
+        return store.FileLock(path.with_suffix(".lock"), store.LOCK_STALE_S, CACHE_LOCK_WAIT_S)
+
+
+ANSWERS = _CacheStore("answer_cache", ttl=CACHE_TTL_S, limit=CACHE_MAX)
 
 
 def _cache_key(channel, model, prompt, questions):
@@ -989,7 +1053,7 @@ def _target_tier(answers, routes, level):
     if float(answers["long_context"]["noul"]) >= LONG_CTX_T and task["choice"] in ("study", "qa", "general", "research"):
         target = routes.get("long_context_target", "deep")
     if float(answers["needs_web"]["noul"]) >= LONG_CTX_T:
-        notes.append("needs current information: use web search")
+        notes.append(WEB_NOTE)
     return target, notes
 
 
@@ -1008,6 +1072,8 @@ def decide(answers, routes, skills_by_name=None, prompt=""):
     task = answers["task"]
     level = _difficulty_level(answers, prompt)
     target, notes = _target_tier(answers, routes, level)
+    if WEB_NOTE not in notes and asks_for_research(prompt):
+        notes.append(WEB_NOTE)
     primary, _, verify = target.partition("+verify:")
     primary, verify = apply_cloud(primary, verify, routes)
     skill = _chosen_skill(answers)
@@ -1159,7 +1225,7 @@ def render(d, destructive_hit, targets, provider="claude", lang_code="hu", model
         parts.append(f"Parallelism: up to {n} extra agent(s) may run in parallel (same model and effort as above), "
                      f"only for genuinely independent parts; split the work, then merge and verify the results.")
     if d.get("verify") in targets.get("verify", {}):
-        parts.append(targets["verify"][d["verify"]])
+        parts.append(verify_text(d["verify"], targets["verify"][d["verify"]]))
     # the skill name and path come from catalog.json and the saved last decision, both data: only a plain name and a
     # path inside a known skill root are ever written into the context
     if catalog.valid_name(d.get("skill")):

@@ -1,5 +1,6 @@
 """A small local model (Naive Bayes over word and char n-grams) distilled from JEV's answers in the routing log, so most
-prompts need no network call; it skips JEV only above a threshold calibrated by cross-validation."""
+prompts need no network call; it skips JEV only above a threshold calibrated by cross-validation on the whole decision
+(tier, effort, web-search note)."""
 import csv
 import hashlib
 import json
@@ -11,7 +12,7 @@ from pathlib import Path
 
 from . import core, lang, platforms
 
-VERSION = 1
+VERSION = 2             # a file of another version is ignored, and maybe_retrain() replaces it
 CLASSES = {"task": list(core.TASKS), "level": [0, 1, 2]}
 HEADS = ("task", "level")
 
@@ -97,37 +98,51 @@ def _usable(prompt):
     return not (core.is_continuation(prompt) or core.is_meta_question(prompt))
 
 
+def records(text):
+    """The JSON objects of a routing log, one per line; a torn, foreign or absurdly nested line is skipped."""
+    for line in text.splitlines():
+        try:
+            r = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(r, dict):
+            yield r
+
+
+def _jev_sample(r):
+    """(key, (text, task, level, jev_task_conf, needs_web)) for a usable JEV answer in a log record, else None."""
+    task, level, prompt = r.get("task"), r.get("level"), r.get("prompt")
+    if r.get("backend") != "jev" or task not in CLASSES["task"] or type(level) is not int \
+            or level not in CLASSES["level"] or not isinstance(prompt, str) or not _usable(prompt):
+        return None
+    try:
+        conf = float(r.get("task_conf"))
+    except (TypeError, ValueError):
+        conf = 1.0
+    notes = r.get("notes") if isinstance(r.get("notes"), list) else []
+    web = task == "research" or core.WEB_NOTE in notes
+    return key_of(prompt), (prompt, task, level, conf if math.isfinite(conf) else 1.0, web)
+
+
 def log_samples(path=None):
-    """-> (samples, entries). samples: {key: (text, task, level, jev_task_conf)} deduplicated on the normalised
-    prompt, the newest label wins; entries: how many JEV log lines each key has (its weight in real traffic)."""
+    """-> (samples, entries). samples: {key: (text, task, level, jev_task_conf, needs_web)} deduplicated on the
+    normalised prompt, the newest label wins; entries: how many JEV log lines each key has (its weight in real traffic)."""
     path = Path(path) if path else log_file()
     samples, entries = {}, {}
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return samples, entries
-    for line in lines:
-        try:
-            r = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(r, dict) or r.get("backend") != "jev":
-            continue
-        task, level, prompt = r.get("task"), r.get("level"), r.get("prompt")
-        if task not in CLASSES["task"] or level not in CLASSES["level"] or not isinstance(prompt, str) or not _usable(prompt):
-            continue
-        try:
-            conf = float(r.get("task_conf"))
-        except (TypeError, ValueError):
-            conf = 1.0
-        k = key_of(prompt)
-        samples[k] = (prompt, task, level, conf)
-        entries[k] = entries.get(k, 0) + 1
+    for r in records(text):
+        hit = _jev_sample(r)
+        if hit:
+            samples[hit[0]] = hit[1]
+            entries[hit[0]] = entries.get(hit[0], 0) + 1
     return samples, entries
 
 
 def base_samples(files=None):
-    """The repo's labelled eval prompts (id,prompt,task,difficulty,...): {key: (text, task, level, 1.0)}."""
+    """The repo's labelled eval prompts (id,prompt,task,difficulty,...): {key: (text, task, level, 1.0, research)}."""
     out = {}
     for path in (files if files is not None else eval_files()):
         try:
@@ -139,7 +154,7 @@ def base_samples(files=None):
                     except (TypeError, ValueError):
                         continue
                     if task in CLASSES["task"] and level in CLASSES["level"] and prompt.strip():
-                        out[key_of(prompt)] = (prompt, task, level, 1.0)
+                        out[key_of(prompt)] = (prompt, task, level, 1.0, task == "research")
         except (OSError, ValueError, csv.Error):
             continue
     return out
@@ -235,6 +250,43 @@ def true_tier(sample, table, default):
     return default if sample[3] < core.MIN_CONF else tier_of(sample[1], sample[2], table)
 
 
+def _tier_effort(tier, level, targets, models, levels):
+    """The effort render() gives a delegated tier at this difficulty; None for a tier answered in the session (it
+    names no model), where no hook can set the effort and the field is only informational."""
+    d = {"primary": tier, "effort": core._mock_effort(float(level), levels), "backend": "local"}
+    _, effort, model, _, _ = core.resolve_tier(d, targets, models, "claude")
+    return effort if model else None
+
+
+def effort_table(table, default):
+    """{tier: [effort at difficulty 0, 1, 2]} of a Claude decision: the difficulty's effort as the local and distilled
+    answers pick it, clamped to the tier's range; None throughout for an in-session tier."""
+    targets = core.for_provider(core.load_json("targets.json", {}), "claude", {})
+    models, levels = core.models_for("claude"), core.effort_levels_for("claude")
+    tiers = {default} | {tier_of(t, lv, table) for t in CLASSES["task"] for lv in CLASSES["level"]}
+    return {tier: [_tier_effort(tier, lv, targets, models, levels) for lv in CLASSES["level"]] for tier in sorted(tiers)}
+
+
+def decision_of(tier, level, web, efforts):
+    """What the user gets: (tier, effort, web-search note). On a delegated tier the effort follows the difficulty, so
+    a wrong level changes the decision even when the tier agrees."""
+    return tier, (efforts.get(tier) or [None] * len(CLASSES["level"]))[level], bool(web)
+
+
+def true_decision(sample, table, default, efforts):
+    return decision_of(true_tier(sample, table, default), sample[2], sample[4], efforts)
+
+
+def predicted_decision(pred, efforts):
+    return decision_of(pred["tier"], pred["level"], pred["task"] == "research", efforts)
+
+
+def decides(pred, text):
+    """May the fast path take the model's answer? Only for a prompt as short as the logged ones, and never for
+    research: its web-search note would be lost."""
+    return len(text) < DECIDE_MAX_CHARS and pred["task"] != "research"
+
+
 def _fold_of(key, k):
     return int(hashlib.sha1(key.encode("utf-8"), usedforsecurity=False).hexdigest()[:8], 16) % k
 
@@ -257,66 +309,74 @@ def cross_validate(user, base, table, k=CV_FOLDS):
     return pred
 
 
-def evaluate(user, pred, table, default, entries=None, mode="tier"):
-    """Per-key outcome rows [(conf, task_ok, level_ok, tier_ok, weight)]; weight = the number of log entries."""
+def evaluate(user, pred, table, default, efforts, entries=None, mode="tier"):
+    """Per-key outcome rows [(conf, decision_ok, tier_ok, weight)]; weight = the number of log entries. A prompt the
+    fast path would not take from the model has confidence 0."""
     rows = []
     for key, v in user.items():
         p = pred[key]
-        rows.append((0.0 if len(v[0]) >= DECIDE_MAX_CHARS else confidence(p, mode), p["task"] == v[1], p["level"] == v[2],
+        rows.append((confidence(p, mode) if decides(p, v[0]) else 0.0,
+                     predicted_decision(p, efforts) == true_decision(v, table, default, efforts),
                      p["tier"] == true_tier(v, table, default), (entries or {}).get(key, 1)))
     return rows
 
 
 def calibrate(rows):
-    """The lowest threshold on THRESHOLDS whose held-out tier agreement is >= TARGET_AGREEMENT with enough coverage:
-    (threshold, agreement, coverage) or None. Counted per unique prompt (rows are deduplicated)."""
+    """The lowest threshold on THRESHOLDS whose held-out decision agreement is >= TARGET_AGREEMENT with enough
+    coverage: (threshold, agreement, coverage) or None. Counted per unique prompt (rows are deduplicated)."""
     total = len(rows)
     for t in THRESHOLDS:
         above = [r for r in rows if r[0] >= t]
         if total and len(above) >= max(MIN_COVERED, MIN_COVERAGE * total) \
-                and sum(r[3] for r in above) / len(above) >= TARGET_AGREEMENT:
-            return t, sum(r[3] for r in above) / len(above), len(above) / total
+                and sum(r[1] for r in above) / len(above) >= TARGET_AGREEMENT:
+            return t, sum(r[1] for r in above) / len(above), len(above) / total
     return None
+
+
+def _share(rows, col):
+    return round(sum(r[col] for r in rows) / len(rows), 3) if rows else None
 
 
 def stats_at(rows, t):
     """Agreement / coverage at threshold t, per unique prompt and weighted by log entries (real traffic)."""
     above = [r for r in rows if t is not None and r[0] >= t]
-    w_all, w_above = sum(r[4] for r in rows) or 1, sum(r[4] for r in above)
+    w_all, w_above = sum(r[3] for r in rows) or 1, sum(r[3] for r in above)
     return {"n_covered": len(above),
             "coverage": round(len(above) / len(rows), 3) if rows else 0.0,
-            "tier_agreement": round(sum(r[3] for r in above) / len(above), 3) if above else None,
+            "agreement": _share(above, 1), "tier_agreement": _share(above, 2),
             "traffic_coverage": round(w_above / w_all, 3),
-            "traffic_agreement": round(sum(r[3] * r[4] for r in above) / w_above, 3) if w_above else None}
+            "traffic_agreement": round(sum(r[1] * r[3] for r in above) / w_above, 3) if w_above else None}
 
 
 def curve(rows):
-    """[[threshold, coverage, tier agreement, share of real calls covered]] over THRESHOLDS: what a different
+    """[[threshold, coverage, decision agreement, share of real calls covered]] over THRESHOLDS: what a different
     target would buy."""
     out = []
     for t in THRESHOLDS:
         st = stats_at(rows, t)
         if st["n_covered"]:
-            out.append([t, st["coverage"], st["tier_agreement"], st["traffic_coverage"]])
+            out.append([t, st["coverage"], st["agreement"], st["traffic_coverage"]])
     return out
 
 
-def keyword_baseline(user, table, default, entries=None):
-    """The built-in keyword classifier on the same prompts: its task / level / tier agreement with JEV, and what
-    its own fast path (local_answers confident enough to skip JEV) would cover and how often it agrees."""
-    task_ok = level_ok = tier_ok = 0
+def keyword_baseline(user, table, default, efforts, entries=None):
+    """The built-in keyword classifier on the same prompts: its task / level / decision / tier agreement with JEV, and
+    what its own fast path (local_answers confident enough to skip JEV) would cover and how often it agrees."""
+    task_ok = level_ok = tier_ok = ok = 0
     fast = []
     for key, v in user.items():
         a = core.local_answers(core.split_pasted(v[0])[0])
         task, level = a["task"]["choice"], int(a["difficulty"]["score"])
-        agree = tier_of(task, level, table) == true_tier(v, table, default)
-        task_ok, level_ok, tier_ok = task_ok + (task == v[1]), level_ok + (level == v[2]), tier_ok + agree
+        tier = tier_of(task, level, table)
+        agree = decision_of(tier, level, task == "research", efforts) == true_decision(v, table, default, efforts)
+        task_ok, level_ok, ok = task_ok + (task == v[1]), level_ok + (level == v[2]), ok + agree
+        tier_ok += tier == true_tier(v, table, default)
         if (a["task"]["confidence"] >= core.LOCAL_CONFIDENT and task != "research" and level <= 1
                 and len(v[0]) <= core.LOCAL_FAST_MAX_CHARS):
             fast.append((agree, (entries or {}).get(key, 1)))
     n, w_all = len(user) or 1, sum((entries or {}).get(k, 1) for k in user) or 1
     return {"task_accuracy": round(task_ok / n, 3), "level_accuracy": round(level_ok / n, 3),
-            "tier_agreement_all": round(tier_ok / n, 3),
+            "agreement_all": round(ok / n, 3), "tier_agreement_all": round(tier_ok / n, 3),
             "fast_coverage": round(len(fast) / n, 3),
             "fast_agreement": round(sum(a for a, _ in fast) / len(fast), 3) if fast else None,
             "fast_traffic_coverage": round(sum(w for _, w in fast) / w_all, 3)}
@@ -333,6 +393,33 @@ def log_fingerprint(path):
         return 0, ""
 
 
+def _cross_validated(user, base, entries, route):
+    """The report fields of the held-out run: enabled, threshold, conf_mode, reason and cv. route = (table, default,
+    efforts)."""
+    table, default, efforts = route
+    pred = cross_validate(user, base, table)
+    best = None  # the confidence measure that calibrates to the highest coverage ('tier' wins ties)
+    for m in CONF_MODES:
+        cal = calibrate(evaluate(user, pred, table, default, efforts, entries, m))
+        if cal and (best is None or cal[2] > best[1][2]):
+            best = (m, cal)
+    mode = best[0] if best else CONF_MODES[0]
+    rows = evaluate(user, pred, table, default, efforts, entries, mode)
+    truth = [true_decision(v, table, default, efforts) for v in user.values()]
+    n = len(user)
+    cv = {"task_accuracy": round(sum(pred[k]["head_task"] == v[1] for k, v in user.items()) / n, 3),
+          "level_accuracy": round(sum(pred[k]["head_level"] == v[2] for k, v in user.items()) / n, 3),
+          "agreement_all": _share(rows, 1), "tier_agreement_all": _share(rows, 2),
+          "agreement_constant": round(max(truth.count(d) for d in set(truth)) / n, 3),
+          "tier_agreement_default": round(sum(d[0] == default for d in truth) / n, 3),
+          "at_threshold": stats_at(rows, best[1][0] if best else None), "curve": curve(rows),
+          "keyword": keyword_baseline(user, table, default, efforts, entries)}
+    reason = "" if best else (f"no threshold reaches {TARGET_AGREEMENT:.0%} held-out decision agreement "
+                              f"with >= {MIN_COVERAGE:.0%} of the prompts covered")
+    return {"enabled": bool(best), "threshold": best[1][0] if best else None, "conf_mode": mode, "reason": reason,
+            "cv": cv}
+
+
 def train(apply=True, log=None, files=None, now=None):
     """Trains on the JEV log + the eval CSVs, cross-validates, calibrates and (with apply) saves.
     -> report dict (see report_lines). Never raises for missing or too little data: the model is then disabled."""
@@ -341,43 +428,24 @@ def train(apply=True, log=None, files=None, now=None):
     base = base_samples(files)
     size, sha = log_fingerprint(log)
     table, default = claude_table(), default_tier()
+    efforts = effort_table(table, default)
     report = {"trained_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now or time.time())),
               "n_user": len(user), "n_base": len(base), "n_entries": sum(entries.values()),
-              "enabled": False, "threshold": None, "reason": "", "applied": False,
+              "enabled": False, "threshold": None, "reason": "", "applied": False, "conf_mode": CONF_MODES[0],
               "log": {"size": size, "sha": sha}, "classes": {}, "model_bytes": 0}
-    mode = CONF_MODES[0]
     if len(user) < MIN_SAMPLES:
         report["reason"] = f"only {len(user)} distinct JEV-labelled prompts in the log (need {MIN_SAMPLES})"
     else:
-        pred = cross_validate(user, base, table)
-        best = None  # the confidence measure that calibrates to the highest coverage ('tier' wins ties)
-        for m in CONF_MODES:
-            cal = calibrate(evaluate(user, pred, table, default, entries, m))
-            if cal and (best is None or cal[2] > best[1][2]):
-                best = (m, cal)
-        mode = best[0] if best else mode
-        rows = evaluate(user, pred, table, default, entries, mode)
-        if best:
-            report.update(enabled=True, threshold=best[1][0])
-        else:
-            report["reason"] = (f"no threshold reaches {TARGET_AGREEMENT:.0%} held-out tier agreement "
-                                f"with >= {MIN_COVERAGE:.0%} of the prompts covered")
-        report["cv"] = {
-            "task_accuracy": round(sum(pred[k]["head_task"] == v[1] for k, v in user.items()) / len(user), 3),
-            "level_accuracy": round(sum(pred[k]["head_level"] == v[2] for k, v in user.items()) / len(user), 3),
-            "tier_agreement_all": round(sum(r[3] for r in rows) / len(rows), 3),
-            "tier_agreement_default": round(sum(true_tier(v, table, default) == default for v in user.values()) / len(user), 3),
-            "at_threshold": stats_at(rows, report["threshold"]), "curve": curve(rows),
-            "keyword": keyword_baseline(user, table, default, entries)}
-    report["conf_mode"] = mode
+        report.update(_cross_validated(user, base, entries, (table, default, efforts)))
     for v in user.values():
         report["classes"].setdefault(v[1], [0, 0, 0])[v[2]] += 1
     if user:
         model = fit(*training_set(user, base))
         doc = {"version": VERSION, "trained_at": report["trained_at"], "n_user": len(user), "n_base": len(base),
-               "enabled": report["enabled"], "threshold": report["threshold"], "conf_mode": mode,
+               "enabled": report["enabled"], "threshold": report["threshold"], "conf_mode": report["conf_mode"],
                "alpha": ALPHA, "scale": SCALE, "reason": report["reason"], "table": table, "default": default,
-               "log": report["log"], "cv": report.get("cv"), "class_counts": report["classes"], **model}
+               "efforts": efforts, "log": report["log"], "cv": report.get("cv"), "class_counts": report["classes"],
+               **model}
         text = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
         report["model_bytes"] = len(text.encode("utf-8"))
         report["vocab"] = len(model["features"])
@@ -395,17 +463,19 @@ def report_lines(rep):
     cv = rep.get("cv")
     if cv:
         out.append(f"  cross-validation ({CV_FOLDS}-fold, held-out): task {cv['task_accuracy']:.0%}, "
-                   f"difficulty {cv['level_accuracy']:.0%}, tier {cv['tier_agreement_all']:.0%} "
-                   f"(always the default tier: {cv['tier_agreement_default']:.0%})")
+                   f"difficulty {cv['level_accuracy']:.0%}; decision (tier, effort, web search) "
+                   f"{cv['agreement_all']:.0%}, tier alone {cv['tier_agreement_all']:.0%} (always the most common "
+                   f"decision: {cv['agreement_constant']:.0%}, always the default tier: {cv['tier_agreement_default']:.0%})")
     if cv and cv.get("keyword"):
         k = cv["keyword"]
         out.append(f"  keyword classifier on the same prompts: task {k['task_accuracy']:.0%}, difficulty "
-                   f"{k['level_accuracy']:.0%}, tier {k['tier_agreement_all']:.0%}; its fast path covers "
-                   f"{k['fast_traffic_coverage']:.0%} of the calls at {k['fast_agreement'] or 0:.0%} agreement")
+                   f"{k['level_accuracy']:.0%}, decision {k['agreement_all']:.0%}, tier {k['tier_agreement_all']:.0%}; "
+                   f"its fast path covers {k['fast_traffic_coverage']:.0%} of the calls at "
+                   f"{k['fast_agreement'] or 0:.0%} agreement")
     if rep["enabled"] and cv:
         s = cv["at_threshold"]
-        out.append(f"  threshold {rep['threshold']} ({rep['conf_mode']} confidence): tier agreement "
-                   f"{s['tier_agreement']:.0%} on {s['coverage']:.0%} of the prompts "
+        out.append(f"  threshold {rep['threshold']} ({rep['conf_mode']} confidence): decision agreement "
+                   f"{s['agreement']:.0%} (tier {s['tier_agreement']:.0%}) on {s['coverage']:.0%} of the prompts "
                    f"({s['traffic_coverage']:.0%} of real calls)")
         out.append(f"  -> skips about {s['traffic_coverage']:.0%} of JEV calls (~{JEV_LATENCY_MS} ms and the fee each)")
     else:
@@ -449,9 +519,15 @@ def disabled_by_env():
     return os.environ.get(ENV_OFF, "").strip().lower() in ("0", "off", "false", "no")
 
 
+def warm():
+    """Parses the saved model ahead of the first prompt: a new process or a hot reload starts with an empty cache."""
+    if not disabled_by_env():
+        load()
+
+
 def predict(text):
     """-> predict_with()'s dict plus conf and confident, or None without a model file. `confident` needs an enabled
-    model, a confidence at the calibrated threshold and the Claude route table the model was calibrated against."""
+    model, a confidence at the calibrated threshold, a prompt it decides and the route table it was calibrated on."""
     try:
         model = load()
         if not model:
@@ -459,8 +535,7 @@ def predict(text):
         p = predict_with(model, text, model.get("table") or {})
         p["conf"] = confidence(p, model.get("conf_mode", "tier"))
         thr = model.get("threshold")
-        p["confident"] = bool(model.get("enabled") and thr is not None and p["conf"] >= thr
-                              and len(text) < DECIDE_MAX_CHARS
+        p["confident"] = bool(model.get("enabled") and thr is not None and p["conf"] >= thr and decides(p, text)
                               and model.get("table") == claude_table())
         return p
     except Exception:  # noqa: BLE001 - a broken model must never break routing
@@ -476,14 +551,16 @@ def count_new_jev(path, saved):
     try:
         with open(path, "rb") as fh:
             fh.seek(start)
-            return sum(1 for line in fh if b'"backend": "jev"' in line or b'"backend":"jev"' in line)
+            tail = fh.read().decode("utf-8", errors="replace")
     except OSError:
         return 0
+    return sum(r.get("backend") == "jev" for r in records(tail))
 
 
 def maybe_retrain(now=None, force=False):
     """Daily background job: trains when RETRAIN_MIN_NEW new JEV entries arrived since the saved model (or there is
-    none, or the route table changed); at most once a day. -> the report, else None. Never raises."""
+    none, or the route table changed); at most once a day, unless the saved file is of an older version or unreadable.
+    -> the report, else None. Never raises."""
     try:
         if disabled_by_env():
             return None
@@ -492,7 +569,8 @@ def maybe_retrain(now=None, force=False):
             last = float(json.loads(check_file().read_text(encoding="utf-8")).get("last") or 0)
         except (OSError, ValueError, AttributeError, TypeError):
             last = 0.0
-        if not force and 0 <= now - last < CHECK_INTERVAL_S:
+        unusable = model_file().exists() and load() is None
+        if not force and not unusable and 0 <= now - last < CHECK_INTERVAL_S:
             return None
         platforms.atomic_write(check_file(), json.dumps({"last": now}))
         log = log_file()

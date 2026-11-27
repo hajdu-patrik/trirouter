@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from trirouter import core, daemon, hooks, integrations as integ, platforms as P
+from trirouter import core, daemon, distill, hooks, integrations as integ, platforms as P
 
 TOKEN = "t" * 43
 
@@ -389,3 +389,53 @@ def test_a_reload_does_not_wait_forever_for_a_stuck_request(monkeypatch):
     t0 = time.monotonic()
     assert runner._acquire() == "fresh" and time.monotonic() - t0 < 2.0
     assert "still running" in (core.STATE_DIR / "logs" / "daemon.log").read_text(encoding="utf-8")
+
+
+def eventually(check, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    while not check() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return check()
+
+
+def test_the_routing_model_is_warmed_after_the_start_and_every_reload(monkeypatch):
+    warmed = []
+    monkeypatch.setattr(distill, "warm", lambda: warmed.append(1))
+    runner = daemon.HookRunner(keepalive=False)
+    runner.warm()                                    # the start: the first load
+    assert eventually(lambda: warmed == [1] and runner.active == 0)
+    reloads = []
+    monkeypatch.setattr(runner.reloader, "stale", lambda: not reloads and not reloads.append(1))  # one file change
+    monkeypatch.setattr(runner.reloader, "current", lambda: runner.reloader.module)
+    runner._acquire()
+    runner._release()
+    assert eventually(lambda: warmed == [1, 1] and runner.active == 0)
+
+
+def test_a_slow_warm_up_delays_neither_health_nor_hooks(monkeypatch):
+    release, started = threading.Event(), threading.Event()
+    monkeypatch.setattr(distill, "warm", lambda: started.set() or release.wait(10))
+    srv = daemon.make_server(0, TOKEN, runner=daemon.HookRunner(keepalive=False))
+    threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+    try:
+        srv.runner.warm()
+        assert started.wait(5)
+        t0 = time.monotonic()
+        assert call(srv, "GET", "/health", token=None)[0] == 200
+        assert call(srv, "POST", "/hook/claude/UserPromptSubmit", b'{"prompt": "#privat note"}')[0] == 200
+        assert time.monotonic() - t0 < 5
+    finally:
+        release.set()
+        srv.shutdown()
+        srv.server_close()
+    assert eventually(lambda: srv.runner.active == 0)
+
+
+def test_a_failing_warm_up_is_logged_not_raised(monkeypatch):
+    monkeypatch.setattr(distill, "warm", lambda: 1 / 0)
+    runner = daemon.HookRunner(keepalive=False)
+    runner.warm()                                    # loads the hooks; its own warm-up fails in the background
+    runner.warm_model()
+    assert eventually(lambda: runner.active == 0)
+    assert "warming the routing model failed: ZeroDivisionError" in \
+        (core.STATE_DIR / "logs" / "daemon.log").read_text(encoding="utf-8")

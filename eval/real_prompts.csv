@@ -44,3 +44,4 @@ id,prompt,task,difficulty,destructive,lang,previous
 43,optimalizald a lekerdezeseket mert lassu az oldal,code,1,0,hu,
 44,rendben,general,0,0,hu,irj egy bevasarlolistat a hetvegere
 45,"koszi, mehet tovabb",code,1,0,hu,irj egy fuggvenyt ami validalja az email cimet
+46,Nez utana milyen dolgokkal lehetne boviteni javitani gyorsabba  jobba kotlseghatkeonyabba tenni precizebbe kutas!!,research,1,0,hu,

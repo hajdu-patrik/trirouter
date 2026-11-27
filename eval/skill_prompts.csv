@@ -1,0 +1,21 @@
+id,prompt,skill,commits
+1,Merge these three pdf files into one and rotate the last page.,pdf,1
+2,Egyesítsd ezt a három pdf-et egyetlen fájllá.,pdf,1
+3,Fill in the form in the PDF I attached.,pdf,1
+4,Edit the docx report and accept all the tracked changes.,docx,1
+5,Írd át a docx szerződést a sablon szerint.,docx,1
+6,Clean up the messy xlsx and add a formula that sums column D.,xlsx,1
+7,Rendezd az xlsx táblázatot és készíts belőle diagramot.,xlsx,1
+8,Make a pptx slide deck with speaker notes for tomorrow's demo.,pptx,1
+9,Készíts egy pptx prezentációt a negyedéves eredményekről.,pptx,1
+10,Use the frontend-design skill to restyle the landing page.,frontend-design,1
+11,Use the systematic-debugging skill to find why the nightly job fails.,systematic-debugging,1
+12,Create a Word document from this outline.,docx,1
+13,Convert the spreadsheet to csv and fix the broken rows.,xlsx,0
+14,Design a nicer web UI with better typography for the landing page.,frontend-design,0
+15,Find the root cause of why the nightly test fails.,systematic-debugging,0
+16,Mi Magyarország fővárosa?,none,1
+17,Write a Python function that parses ISO dates.,none,1
+18,Summarize the main causes of the French Revolution.,none,1
+19,Rename the Downloads folder subfolders by year.,none,1
+20,Hány fok lesz holnap Budapesten?,none,1

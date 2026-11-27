@@ -54,6 +54,12 @@ PATHS = {
 }
 
 
+def claude_agent_files(name, cwd=None):
+    """Where Claude Code finds the custom agent `name`, the project's definition first, then the user's."""
+    folders = ([Path(cwd) / ".claude" / "agents"] if cwd else []) + [PATHS["claude_agents"]]
+    return [folder / f"{name}.md" for folder in folders]
+
+
 def is_link(p):
     """Symlink or junction. Path.is_junction() needs Python 3.12+."""
     p = Path(p)
@@ -306,17 +312,26 @@ def _unlock_file(f):
         pass
 
 
+# POSIX O_APPEND puts each write at the end atomically. The Windows CRT seeks to the end and then writes: two writers
+# without the lock land on the same offset and overwrite each other, so there a line that gets no lock is dropped.
+UNLOCKED_APPEND_IS_ATOMIC = not IS_WINDOWS
+
+
 def append_line(path, text, max_bytes=None):
-    """Appends `text` + newline as one O_APPEND write under an exclusive OS lock (parallel processes never interleave; a
-    lock held past APPEND_LOCK_WAIT_S is skipped). `max_bytes` cuts the file to its newer half."""
+    """Appends `text` + newline as one O_APPEND write under an exclusive OS lock (parallel processes never interleave).
+    A lock held past APPEND_LOCK_WAIT_S: written unlocked on POSIX, dropped on Windows (False). `max_bytes` cuts the
+    file to its newer half."""
     try:
         path = Path(path)
         ensure_dir(path.parent)
         fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
         with os.fdopen(fd, "r+b", buffering=0) as f:
             locked = _lock_file(f, time.monotonic() + APPEND_LOCK_WAIT_S)
+            if not (locked or UNLOCKED_APPEND_IS_ATOMIC):
+                return False
             try:
-                f.write((text.rstrip("\n") + "\n").encode("utf-8"))
+                line = (text.rstrip("\n") + "\n").encode("utf-8")
+                f.write(line if not locked or _ends_with_newline(f) else b"\n" + line)
                 if locked and max_bytes and os.fstat(fd).st_size > max_bytes:
                     _keep_newer_half(f, max_bytes)
             finally:
@@ -325,6 +340,15 @@ def append_line(path, text, max_bytes=None):
         return True
     except Exception:  # noqa: BLE001 - logging must never break the caller (a hook)
         return False
+
+
+def _ends_with_newline(f):
+    """True for an empty file or a complete last line: a line a crash cut off must not swallow the next one."""
+    size = os.fstat(f.fileno()).st_size
+    if not size:
+        return True
+    f.seek(size - 1)
+    return f.read(1) == b"\n"
 
 
 def _keep_newer_half(f, max_bytes):

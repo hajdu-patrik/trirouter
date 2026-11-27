@@ -38,6 +38,11 @@ def isolated_machine(tmp_path_factory, monkeypatch):
     # the hooks start the daily model check in a detached process: never for real in a test
     from trirouter import platforms
     monkeypatch.setattr(platforms, "spawn_detached", lambda *a, **k: False)
+    monkeypatch.setitem(platforms.PATHS, "claude_agents", base / "claude-agents")  # the guard reads agent files
+    from trirouter import cli
+    for name in ("FLAGS", "POSITIONAL", "YES", "DRY", "STEPS"):  # cli.main() sets these globals: never across tests
+        if hasattr(cli, name):
+            monkeypatch.setattr(cli, name, getattr(cli, name))
     # the hooks read ~/.claude/settings.json for the session's model and log decisions, guarded errors and the
     # agent guard's actions: never into the real ~/.trirouter/logs
     from trirouter import hooks

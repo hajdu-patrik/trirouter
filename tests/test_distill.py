@@ -104,10 +104,11 @@ def test_train_enables_on_clear_data_and_round_trips(log, state):
     assert rep["enabled"] and rep["threshold"] is not None and rep["applied"]
     assert rep["cv"]["tier_agreement_all"] >= 0.92
     assert rep["cv"]["at_threshold"]["coverage"] >= distill.MIN_COVERAGE
-    assert rep["cv"]["at_threshold"]["tier_agreement"] >= distill.TARGET_AGREEMENT
+    assert rep["cv"]["at_threshold"]["agreement"] >= distill.TARGET_AGREEMENT
     assert rep["classes"]["code"] == [0, 25, 0]
     saved = json.loads(distill.model_file().read_text(encoding="utf-8"))
     assert saved["version"] == distill.VERSION and saved["enabled"] and saved["n_user"] == 100
+    assert saved["efforts"] == distill.effort_table(saved["table"], saved["default"])
     assert saved["log"]["size"] == log.stat().st_size and saved["log"]["sha"]
     assert saved["table"] == distill.claude_table()
     p = distill.predict("write a short thank you note to sigma about the beta dinner")
@@ -143,12 +144,67 @@ def test_disabled_without_a_usable_log(state, rows, reason):
 
 
 def test_calibrate_picks_the_lowest_qualifying_threshold():
-    rows = [(0.99, True, True, True, 1)] * 20 + [(0.8, True, True, True, 1)] * 10 + [(0.8, True, True, False, 1)] * 10
+    rows = [(0.99, True, True, 1)] * 20 + [(0.8, True, True, 1)] * 10 + [(0.8, False, True, 1)] * 10
     # >= 0.5: 40 rows, 30 right (75%); >= 0.85: 20 rows, all right
     t, agreement, coverage = distill.calibrate(rows)
     assert t == 0.85 and agreement == 1.0 and coverage == 0.5
-    assert distill.calibrate([(0.99, True, True, False, 1)] * 40) is None
-    assert distill.calibrate([(0.99, True, True, True, 1)] * 5 + [(0.1, True, True, False, 1)] * 95) is None  # < MIN_COVERED
+    assert distill.calibrate([(0.99, False, True, 1)] * 40) is None   # the tier alone agreeing is not enough
+    assert distill.calibrate([(0.99, True, True, 1)] * 5 + [(0.1, False, True, 1)] * 95) is None  # < MIN_COVERED
+
+
+def pred(task, level, conf=0.99):
+    table = distill.claude_table()
+    return {"task": task, "level": level, "tier": distill.tier_of(task, level, table), "tier_p": conf, "task_p": conf,
+            "level_p": conf, "known": 50, "head_task": task, "head_level": level}
+
+
+def test_the_whole_decision_has_to_agree_not_only_the_tier():
+    table, default = distill.claude_table(), distill.default_tier()
+    efforts = distill.effort_table(table, default)
+    assert distill.tier_of("test", 0, table) == distill.tier_of("test", 1, table) == "test"
+    assert efforts["test"][0] != efforts["test"][1]   # a delegated tier: the difficulty sets the subagent's effort
+    assert distill.tier_of("general", 0, table) == distill.tier_of("general", 1, table) == "main"
+    user = {"a": ("write a note to bob", "general", 1, 0.9, False),         # in-session: the effort is only shown
+            "b": ("write tests for the parser", "test", 1, 0.9, False),     # delegated: another effort
+            "c": ("what is the euro rate today", "general", 0, 0.9, True),  # JEV asked for the web
+            "d": ("look up the latest release notes", "research", 0, 0.9, True)}
+    preds = {"a": pred("general", 0), "b": pred("test", 0), "c": pred("general", 0), "d": pred("research", 0)}
+    rows = dict(zip(user, distill.evaluate(user, preds, table, default, efforts)))
+    assert [rows[k][1:3] for k in "abc"] == [(True, True), (False, True), (False, True)]
+    assert rows["d"][0] == 0.0   # a research answer is never taken from the model, whatever its confidence
+
+
+def test_effort_counts_only_on_tiers_that_delegate():
+    targets = core.for_provider(core.load_json("targets.json", {}), "claude", {})["tiers"]
+    efforts = distill.effort_table(distill.claude_table(), distill.default_tier())
+    assert distill.default_tier() in efforts
+    for tier, row in efforts.items():
+        assert len(row) == 3
+        if isinstance(targets.get(tier), dict):   # names a model: a subagent or another CLI runs it
+            assert all(row) and set(row) <= set(targets[tier].get("efforts") or row), tier
+        else:                                     # a plain-text answer in this session
+            assert row == [None, None, None], tier
+
+
+def test_an_in_session_tier_named_otherwise_is_found_from_the_targets(monkeypatch):
+    real = core.load_json
+
+    def load(name, default):
+        data = real(name, default)
+        if name == "targets.json":
+            data = dict(data, claude=dict(data["claude"], tiers=dict(data["claude"]["tiers"], test="Answer here.")))
+        return data
+    monkeypatch.setattr(core, "load_json", load)
+    efforts = distill.effort_table(distill.claude_table(), distill.default_tier())
+    assert efforts["test"] == [None, None, None] and all(efforts["deep"])
+
+
+def test_a_web_note_in_the_log_marks_the_prompt(state):
+    path = state / "logs" / "routing.jsonl"
+    write_log(path, [dict(entry("what is the euro rate today", "general", 0), notes=[core.WEB_NOTE]),
+                     entry("write a note to the team", "general", 0)])
+    samples, _ = distill.log_samples(path)
+    assert sorted(v[4] for v in samples.values()) == [False, True]
 
 
 def test_long_prompts_are_never_confident(log):
@@ -177,6 +233,58 @@ def test_broken_or_foreign_model_files_are_ignored(state):
     assert distill.load() is None and distill.predict("hello") is None
     path.write_text(json.dumps({"version": 99, "features": {}}), encoding="utf-8")
     assert distill.load() is None
+
+
+def test_a_model_of_the_older_calibration_is_retrained_at_once(log, state):
+    t0 = 1_700_000_000.0
+    assert distill.maybe_retrain(now=t0)["applied"]
+    path = distill.model_file()
+    old = dict(json.loads(path.read_text(encoding="utf-8")), version=1)   # calibrated on the tier alone
+    path.write_text(json.dumps(old), encoding="utf-8")
+    os.utime(path, ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns + 5_000_000_000))
+    assert distill.load() is None and distill.predict(SURE) is None       # never used with the old threshold
+    assert distill.maybe_retrain(now=t0 + 60)["applied"]                  # within the day, with nothing new
+    assert distill.load()["version"] == distill.VERSION
+
+
+def test_research_is_never_taken_from_the_model(state):
+    path = state / "logs" / "routing.jsonl"
+    rnd = random.Random(3)
+    rows = synthetic() + [[f"look up the latest {rnd.choice(FILL)} release news and {rnd.choice(FILL)} prices online",
+                           "research", 0] for _ in range(25)]
+    write_log(path, [entry(*row) for row in rows])
+    assert distill.train(apply=True, log=path, files=[])["enabled"]
+    p = distill.predict("look up the latest sigma release news and beta prices online")
+    assert p["task"] == "research" and p["conf"] >= distill.load()["threshold"] and not p["confident"]
+
+
+def test_warm_parses_the_model_ahead_of_the_first_prompt(log, state, monkeypatch):
+    distill.train(apply=True, log=log, files=[])
+    distill._cache.clear()
+    monkeypatch.setenv("ROUTER_DISTILLED", "0")
+    distill.warm()
+    assert distill._cache == {}                                           # switched off: nothing is read
+    monkeypatch.delenv("ROUTER_DISTILLED")
+    distill.warm()
+    assert distill._cache[str(distill.model_file())][1]["version"] == distill.VERSION
+
+
+def test_malformed_log_lines_are_skipped(log, state):
+    good = entry("write a short thank you note to kappa about the zeta dinner", "general", 0)
+    with open(log, "ab") as fh:
+        fh.write(json.dumps(good).encode()[:40] + b"\n")                        # a torn line
+        fh.write(b"\xff\xfe not utf-8 at all\n" + b"[" * 100_000 + b"\n")      # bad bytes, absurd nesting
+        fh.write(b'["a list", "not an object"]\n\n   \n')
+        fh.write(json.dumps(dict(good, level="1", notes="x", task_conf={"a": 1})).encode() + b"\n")
+        fh.write(json.dumps(dict(good, level=True)).encode() + b"\n")
+        fh.write(json.dumps(dict(good, prompt=["x"], task=["code"])).encode() + b"\n")
+        fh.write(json.dumps(dict(good, task_conf="nan")).encode() + b"\n")
+        fh.write(json.dumps(good).encode()[:-5])                                 # torn last line, no newline
+    samples, entries = distill.log_samples(log)
+    assert len(samples) == 101 and sum(entries.values()) == 101 and all(len(v) == 5 for v in samples.values())
+    assert samples[distill.key_of(good["prompt"])][3] == 1.0                     # a NaN confidence counts as sure
+    assert distill.count_new_jev(log, {"size": 0}) == 104   # every whole JEV record, usable as a sample or not
+    assert distill.train(apply=True, log=log, files=[])["enabled"]
 
 
 def test_a_changed_route_table_makes_the_model_unsure(log, monkeypatch):

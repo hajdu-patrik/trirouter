@@ -24,6 +24,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(hooks, "CLAUDE_SETTINGS", tmp_path / "claude-settings.json")
     monkeypatch.setattr(core, "STATE_DIR", tmp_path)
     monkeypatch.setattr(core, "BACKEND", "local")
+    monkeypatch.setitem(P.PATHS, "claude_agents", tmp_path / "user-agents")  # never the real ~/.claude/agents
     monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
     return tmp_path
 
@@ -156,16 +157,17 @@ def route_prompt(monkeypatch, capsys, prompt, prompt_id="p1", session="s"):
 
 def test_guard_denies_once_over_the_budget_then_lets_the_retry_through(tmp_path, monkeypatch, capsys):
     route_prompt(monkeypatch, capsys, "What is the capital of France?")  # inline, no extra agents: budget 0
-    out = run(monkeypatch, capsys, "PreToolUse", agent_call(subagent_type="Explore"))
+    out = run(monkeypatch, capsys, "PreToolUse", agent_call(subagent_type="coding-principles"))
     spec = out["hookSpecificOutput"]
     assert spec["hookEventName"] == "PreToolUse" and spec["permissionDecision"] == "deny"
     assert "allowed 0 subagent(s)" in spec["permissionDecisionReason"]
     assert "call the tool again" in spec["permissionDecisionReason"]
-    assert run(monkeypatch, capsys, "PreToolUse", agent_call(subagent_type="Explore")) is None   # the retry
-    assert run(monkeypatch, capsys, "PreToolUse", agent_call(subagent_type="Explore")) is None   # warned once only
+    assert run(monkeypatch, capsys, "PreToolUse", agent_call(subagent_type="coding-principles")) is None  # the retry
+    assert run(monkeypatch, capsys, "PreToolUse", agent_call()) is None   # warned once only
     logged = jsonl(tmp_path / "guard.jsonl")
     assert [e["action"] for e in logged] == ["deny"]
-    assert logged[0]["prompt_id"] == "p1" and logged[0]["agent_type"] == "Explore" and logged[0]["session"] != "s"
+    assert logged[0]["prompt_id"] == "p1" and logged[0]["agent_type"] == "coding-principles"
+    assert logged[0]["session"] != "s" and "effort" not in logged[0]  # the payload reported no effort
 
 
 def test_guard_aligns_a_general_purpose_call_with_the_routed_worker(tmp_path, monkeypatch, capsys):
@@ -198,6 +200,131 @@ def test_guard_ignores_subagents_unknown_prompts_other_tools_and_codex(tmp_path,
     assert not (tmp_path / "guard.jsonl").exists()
     # the subagent's call was not counted: the main session's first call is still the one denied
     assert run(monkeypatch, capsys, "PreToolUse", agent_call())["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+@pytest.mark.parametrize("proxy", sorted(hooks.TOOL_PROXY_AGENTS))
+def test_tool_proxy_agents_are_never_counted_denied_or_given_a_model(tmp_path, monkeypatch, capsys, proxy):
+    route_prompt(monkeypatch, capsys, "What is the capital of France?")  # budget 0
+    for _ in range(3):
+        assert run(monkeypatch, capsys, "PreToolUse", agent_call(subagent_type=proxy)) is None
+    route_prompt(monkeypatch, capsys, "#opus explain this", prompt_id="p2")  # a routed family: still no model
+    assert run(monkeypatch, capsys, "PreToolUse", agent_call("p2", subagent_type=proxy)) is None
+    assert not (tmp_path / "guard.jsonl").exists()
+    # not counted: the first real call of each prompt is still the one judged against the budget
+    assert run(monkeypatch, capsys, "PreToolUse", agent_call())["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert run(monkeypatch, capsys, "PreToolUse", agent_call("p2"))["hookSpecificOutput"]["updatedInput"]["model"] == "opus"
+
+
+def agent_file(folder, name, frontmatter):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.md").write_text(f"---\nname: {name}\n{frontmatter}---\nBody: model: opus\n", encoding="utf-8")
+
+
+def routed_model(monkeypatch, capsys, agent_type, prompt_id, cwd=None):
+    """The model the guard sets for one call on a fresh '#opus' prompt (budget 1), or None."""
+    route_prompt(monkeypatch, capsys, "#opus explain this", prompt_id=prompt_id)
+    out = run(monkeypatch, capsys, "PreToolUse", {**agent_call(prompt_id, subagent_type=agent_type),
+                                                  **({"cwd": str(cwd)} if cwd else {})})
+    return out["hookSpecificOutput"]["updatedInput"]["model"] if out else None
+
+
+def test_guard_gives_agents_that_inherit_the_session_model_the_routed_family(tmp_path, monkeypatch, capsys):
+    project = tmp_path / "project"
+    agents = project / ".claude" / "agents"
+    agent_file(agents, "frontend", "description: ui\n")                        # no model line
+    agent_file(agents, "backend", "model: inherit\n")
+    agent_file(agents, "quoted", "model: \"Inherit\"  # same as the session\n")
+    agent_file(agents, "pinned", "model: sonnet\n")
+    agent_file(tmp_path / "user-agents", "coding-principles", "tools: Read\n")  # the user's own folder
+    assert routed_model(monkeypatch, capsys, "Plan", "a") == "opus"
+    assert routed_model(monkeypatch, capsys, "frontend", "b", project) == "opus"
+    assert routed_model(monkeypatch, capsys, "backend", "c", project) == "opus"
+    assert routed_model(monkeypatch, capsys, "quoted", "d", project) == "opus"
+    assert routed_model(monkeypatch, capsys, "coding-principles", "e", project) == "opus"
+    assert routed_model(monkeypatch, capsys, "pinned", "f", project) is None
+    assert routed_model(monkeypatch, capsys, "frontend", "g") is None            # no cwd: only the user's folder
+    actions = [(e["agent_type"], e["action"]) for e in jsonl(tmp_path / "guard.jsonl")]
+    assert ("pinned", "model") not in actions and ("frontend", "model") in actions
+
+
+@pytest.mark.parametrize("agent_type", ["plugin:reviewer", "missing", "../user-agents/frontend", "opus-worker-high",
+                                        "test-worker-medium"])
+def test_guard_leaves_unknown_plugin_and_worker_agents_alone(tmp_path, monkeypatch, capsys, agent_type):
+    agent_file(tmp_path / "user-agents", "frontend", "")
+    agent_file(tmp_path / "user-agents", "opus-worker-high", "")  # even a worker file without a model line
+    assert routed_model(monkeypatch, capsys, agent_type, "p", tmp_path) is None
+
+
+def test_project_definition_wins_over_the_users(tmp_path, monkeypatch, capsys):
+    agent_file(tmp_path / "project" / ".claude" / "agents", "frontend", "model: haiku\n")
+    agent_file(tmp_path / "user-agents", "frontend", "")
+    assert routed_model(monkeypatch, capsys, "frontend", "a", tmp_path / "project") is None
+    assert routed_model(monkeypatch, capsys, "frontend", "b", tmp_path / "elsewhere") == "opus"
+
+
+def test_a_changed_agent_definition_is_read_again(tmp_path, monkeypatch, capsys):
+    folder = tmp_path / "user-agents"
+    agent_file(folder, "frontend", "")
+    assert routed_model(monkeypatch, capsys, "frontend", "a") == "opus"
+    reads = []
+    real_frontmatter = hooks.frontmatter_model
+    monkeypatch.setattr(hooks, "frontmatter_model", lambda text: reads.append(text) or real_frontmatter(text))
+    assert routed_model(monkeypatch, capsys, "frontend", "b") == "opus"
+    assert reads == []                                            # unchanged: answered from the cache
+    agent_file(folder, "frontend", "model: sonnet\n")              # another size: read again
+    assert routed_model(monkeypatch, capsys, "frontend", "c") is None and len(reads) == 1
+
+
+@pytest.mark.parametrize("text, model", [
+    ("---\nmodel: sonnet\n---\n", "sonnet"), ("---\r\nmodel:  Opus \r\n---\r\n", "opus"),
+    ("---\nname: x\n---\nmodel: opus\n", ""), ("---\n  model: opus\n---\n", ""), ("no frontmatter", None),
+    ("---\nmodel: 'inherit' # comment\n---", "inherit"), ("", None)])
+def test_frontmatter_model(text, model):
+    assert hooks.frontmatter_model(text) == model
+
+
+def test_guard_logs_the_session_effort(tmp_path, monkeypatch, capsys):
+    route_prompt(monkeypatch, capsys, "#opus explain this")
+    run(monkeypatch, capsys, "PreToolUse", {**agent_call(), "effort": {"level": "xhigh"}})
+    run(monkeypatch, capsys, "PreToolUse", {**agent_call(), "effort": "high"})  # not an object: no effort
+    assert [e.get("effort") for e in jsonl(tmp_path / "guard.jsonl")] == ["xhigh", None]
+
+
+def post_agent(**fields):
+    return {"session_id": "s", "prompt_id": "p1", "tool_name": "Agent", "hook_event_name": "PostToolUse",
+            "tool_input": {"subagent_type": "frontend", "model": "opus", "prompt": "x"}, **fields}
+
+
+def test_post_tool_use_logs_the_models_the_subagent_used(tmp_path, monkeypatch, capsys):
+    assert run(monkeypatch, capsys, "PostToolUse", post_agent(
+        resolvedModel="claude-opus-5-5", modelsUsed=["claude-opus-5-5", "claude-haiku-5-5"],
+        effort={"level": "high"})) is None
+    assert run(monkeypatch, capsys, "PostToolUse", post_agent(
+        tool_input={}, tool_response={"resolvedModel": "claude-sonnet-5-5", "modelsUsed": {"claude-sonnet-5-5": 3}})) is None
+    rows = jsonl(tmp_path / "subagents.jsonl")
+    assert rows[0]["event"] == "PostToolUse" and rows[0]["agent_type"] == "frontend" and rows[0]["prompt_id"] == "p1"
+    assert rows[0]["requested_model"] == "opus" and rows[0]["resolved_model"] == "claude-opus-5-5"
+    assert rows[0]["models_used"] == ["claude-opus-5-5", "claude-haiku-5-5"] and rows[0]["effort"] == "high"
+    assert rows[0]["session"] != "s"
+    assert rows[1]["agent_type"] == "general-purpose" and rows[1]["resolved_model"] == "claude-sonnet-5-5"
+    assert rows[1]["models_used"] == {"claude-sonnet-5-5": 3} and "requested_model" not in rows[1]
+
+
+@pytest.mark.parametrize("payload", [
+    post_agent(resolvedModel=5, modelsUsed="", tool_response="text", effort=None),
+    post_agent(tool_input=["x"], modelsUsed=["m" * 2000], prompt_id={"a": 1}), {"tool_name": "Agent"}])
+def test_post_tool_use_tolerates_missing_and_odd_fields(tmp_path, monkeypatch, capsys, payload):
+    assert run(monkeypatch, capsys, "PostToolUse", payload) is None
+    row = jsonl(tmp_path / "subagents.jsonl")[-1]
+    assert row["event"] == "PostToolUse" and not {"resolved_model", "models_used"} & set(row)
+
+
+def test_post_tool_use_ignores_other_tools_and_providers(tmp_path, monkeypatch, capsys):
+    assert run(monkeypatch, capsys, "PostToolUse", {**post_agent(), "tool_name": "Bash"}) is None
+    assert run(monkeypatch, capsys, "PostToolUse", post_agent(), provider="codex") is None
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"[1, 2]")))
+    assert hooks.main(["claude", "PostToolUse"]) == 0 and capsys.readouterr().out == ""
+    assert not (tmp_path / "subagents.jsonl").exists()
 
 
 def test_guard_budget_counts_extra_agents():
@@ -304,10 +431,17 @@ WRITER = """
 import sys
 sys.path.insert(0, sys.argv[1])
 from trirouter import platforms
-tag, path = sys.argv[2], sys.argv[3]
+tag, path, max_bytes, platforms.APPEND_LOCK_WAIT_S = sys.argv[2], sys.argv[3], int(sys.argv[5]), float(sys.argv[6])
 for i in range(int(sys.argv[4])):
-    platforms.append_line(path, '{"w": "%s", "i": %d, "pad": "%s"}' % (tag, i, tag * 3000))
+    platforms.append_line(path, '{"w": "%s", "i": %d, "pad": "%s"}' % (tag, i, tag * 3000), max_bytes=max_bytes)
 """
+
+
+def write_concurrently(path, writers, per_writer, max_bytes=0, wait=2.0):
+    procs = [subprocess.Popen([sys.executable, "-c", WRITER, str(ROOT), str(w), str(path), str(per_writer),
+                               str(max_bytes), str(wait)]) for w in range(writers)]
+    assert all(p.wait(timeout=120) == 0 for p in procs)
+    return [json.loads(line) for line in Path(path).read_bytes().decode("utf-8").split("\n")[:-1]]  # torn: no parse
 
 
 def check_lines(path, writers, per_writer):
@@ -320,10 +454,25 @@ def check_lines(path, writers, per_writer):
 
 def test_append_line_concurrent_processes(tmp_path):
     path = tmp_path / "logs" / "shared.jsonl"
-    procs = [subprocess.Popen([sys.executable, "-c", WRITER, str(ROOT), str(w), str(path), "150"])
-             for w in range(4)]
-    assert all(p.wait(timeout=120) == 0 for p in procs)
-    check_lines(path, 4, 150)
+    rows = write_concurrently(path, 4, 150)
+    for w in range(4):
+        assert sorted(r["i"] for r in rows if r["w"] == str(w)) == list(range(150))
+
+
+def test_append_line_concurrent_processes_rotating_and_without_a_lock_wait_never_tear(tmp_path):
+    """No wait: most writers miss the lock. A seek-then-write append (Windows) must drop such a line, not overwrite
+    the line another writer put at the same offset."""
+    rows = write_concurrently(tmp_path / "busy.jsonl", 6, 150, wait=0.0)
+    assert 0 < len(rows) <= 900 and len({(r["w"], r["i"]) for r in rows}) == len(rows)
+    rows = write_concurrently(tmp_path / "rotating.jsonl", 6, 150, max_bytes=60_000)
+    assert rows and (tmp_path / "rotating.jsonl").stat().st_size <= 60_000
+
+
+def test_append_line_after_a_cut_off_last_line_starts_a_new_line(tmp_path):
+    path = tmp_path / "a.jsonl"
+    path.write_bytes(b'{"i": 1}\n{"i": 2, "pa')  # a writer killed mid-line
+    assert P.append_line(path, '{"i": 3}') is True
+    assert path.read_bytes().split(b"\n") == [b'{"i": 1}', b'{"i": 2, "pa', b'{"i": 3}', b""]
 
 
 @pytest.mark.parametrize("locked", [
@@ -355,22 +504,24 @@ def test_append_line_never_raises(tmp_path):
     assert (tmp_path / "ok.jsonl").read_text(encoding="utf-8") == "line\n"
 
 
-def test_append_line_writes_through_a_held_lock_after_the_wait_but_never_rotates(tmp_path, monkeypatch):
-    """A writer that keeps the lock past the wait must not lose the line, and the file must not be rewritten next
-    to it: the rotation waits for an append that holds the lock."""
+@pytest.mark.parametrize("atomic", [True, False])
+def test_append_line_past_a_held_lock_writes_only_where_appends_are_atomic_and_never_rotates(tmp_path, monkeypatch,
+                                                                                              atomic):
+    """POSIX O_APPEND keeps an unlocked line whole, the Windows CRT's seek-then-write does not: there the line is
+    dropped. Either way the file is not rewritten next to the lock holder."""
     monkeypatch.setattr(P, "APPEND_LOCK_WAIT_S", 0.05)
+    monkeypatch.setattr(P, "UNLOCKED_APPEND_IS_ATOMIC", atomic)
     path = tmp_path / "a.jsonl"
     lines = [json.dumps({"i": i, "pad": "x" * 100}) for i in range(60)]
     with open(path, "w+b") as holder:
         assert P._lock_file(holder, time.monotonic() + 1)
         try:
             t0 = time.monotonic()
-            for line in lines:
-                assert P.append_line(path, line, max_bytes=2000) is True
+            assert all(P.append_line(path, line, max_bytes=2000) is atomic for line in lines)
             assert time.monotonic() - t0 < 30
         finally:
             P._unlock_file(holder)
-    assert path.read_text(encoding="utf-8").splitlines() == lines  # every line, nothing cut
+    assert path.read_text(encoding="utf-8").splitlines() == (lines if atomic else [])  # nothing cut
     assert P.append_line(path, lines[0], max_bytes=2000) is True  # the lock is free again: this one rotates
     kept = path.read_text(encoding="utf-8").splitlines()
     assert path.stat().st_size <= 2000 and kept[-1] == lines[0] and all(json.loads(line) for line in kept)

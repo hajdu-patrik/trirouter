@@ -1,8 +1,10 @@
 """Cost-aware routing: inline stays inline, the model-family cap, go-aheads that need the parent's context,
 the local fast path and the decision cache, request size, injected boilerplate and the quality fixes."""
 import json
+import os
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -196,6 +198,52 @@ def test_explicit_backend_is_never_skipped(monkeypatch):
     calls = fake_jev(monkeypatch)
     core.route("What is the capital of Peru?", "claude", backend="jev")
     assert len(calls) == 1
+
+
+def _confident_model(task="general"):
+    return {"task": task, "task_p": 0.95, "conf": 0.95, "level": 0, "level_p": 0.95, "confident": True}
+
+
+def test_research_request_is_never_decided_by_the_distilled_model(monkeypatch):
+    auto_jev(monkeypatch)
+    calls = fake_jev(monkeypatch, task="research")
+    monkeypatch.setattr(core, "_distilled_prediction", lambda own: _confident_model())
+    d, _, _, _ = core.route("Nézz utána, milyen dolgokkal lehetne bővíteni, javítani, gyorsabbá tenni. Kutatás!", "claude")
+    assert len(calls) == 1 and "fast_path" not in d and d["task"] == "research"
+    d, _, _, _ = core.route("Write unit tests with pytest and mocks for the parser class, with coverage", "claude")
+    assert len(calls) == 1 and d["fast_path"] == "distilled"  # the stand-in is used where nothing asks for JEV
+
+
+def test_jev_waits_1_2_seconds_by_default():
+    env = {k: v for k, v in os.environ.items() if k != "JEV_TIMEOUT"}
+    out = subprocess.run([sys.executable, "-c", "import trirouter.core as c; print(c.TIMEOUT_S)"], capture_output=True,
+                         text=True, cwd=str(core.CFG_DIR.parents[1]), env=env)
+    assert out.stdout.strip() == "1.2", out.stderr
+
+
+def test_network_setup_is_inside_the_jev_time_bound(monkeypatch):
+    monkeypatch.setattr(core, "jev_endpoint", lambda: ("typesafe", "https://jev.example/v1", "k", "m"))
+    monkeypatch.setattr(core, "KEEPALIVE", True)
+    monkeypatch.setattr(core, "TIMEOUT_S", 0.2)
+    monkeypatch.setattr("urllib.request.getproxies", lambda: time.sleep(1.0) or {})  # a slow proxy lookup
+    t0 = time.perf_counter()
+    with pytest.raises(TimeoutError):
+        core.ask_jev("x", {})
+    assert time.perf_counter() - t0 < 0.8
+
+
+def test_busy_cache_lock_costs_the_write_not_the_prompt(tmp_path):
+    held = store.FileLock(core.ANSWERS.path(core.STATE_DIR).with_suffix(".lock"), stale_s=60)
+    assert held.acquire()
+    try:
+        t0 = time.perf_counter()
+        core._cache_put("k", {"task": {"choice": "qa"}})
+        assert time.perf_counter() - t0 < store.LOCK_WAIT_S / 2
+    finally:
+        held.release()
+    assert core._cache_get("k") is None
+    core._cache_put("k", {"task": {"choice": "qa"}})
+    assert core._cache_get("k") == {"task": {"choice": "qa"}}
 
 
 def test_decision_cache_is_bounded_and_expires(monkeypatch, tmp_path):

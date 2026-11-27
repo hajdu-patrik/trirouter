@@ -426,6 +426,8 @@ def run_models():
         say(f"{'Would save' if DRY else 'Saved'} to {discovery.local_file()}")
     else:
         say("Nothing to change.")
+    for text in discovery.check_targets()[1]:
+        say(f"[!!]  {text}")
     return 0
 
 

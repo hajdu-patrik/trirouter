@@ -1,6 +1,7 @@
 """Hook daemon: serves Claude Code's http hooks from one long-running process (hooks.handle, hot-reloading, JEV
 connection kept open). 127.0.0.1 only, token header on every POST, a failing handler answers 200 empty."""
 import hmac
+import importlib
 import json
 import os
 import re
@@ -97,6 +98,7 @@ class HookRunner:
                     log(self.reloader.warning[:300])
                 if self.keepalive:
                     hooks.core.KEEPALIVE = True  # a reload brings a fresh core module with the flag off
+                threading.Thread(target=self.warm_model, daemon=True).start()  # a fresh distill has an empty cache
                 break
             self.active += 1
             return self.reloader.module
@@ -113,6 +115,18 @@ class HookRunner:
             self._release()
         except Exception as exc:  # noqa: BLE001 - the first request retries and answers empty if it fails again
             log(f"loading the hooks failed: {type(exc).__name__}: {str(exc)[:200]}")
+
+    def warm_model(self):
+        """Parses the distilled routing model (~0.1 s for 1.4 MB) off the request path; held like a request, so no
+        reload purges the modules under it. Never raises."""
+        try:
+            self._acquire()
+            try:
+                importlib.import_module(f"{self.reloader.package}.distill").warm()
+            finally:
+                self._release()
+        except Exception as exc:  # noqa: BLE001 - the first prompt then loads the model itself
+            log(f"warming the routing model failed: {type(exc).__name__}: {str(exc)[:200]}")
 
     def run(self, provider, event, raw):
         hooks = self._acquire()

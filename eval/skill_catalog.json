@@ -1,0 +1,10 @@
+{
+ "skills": [
+  {"name": "pdf", "description": "Read, merge, split, rotate, fill and create PDF files, and extract text and tables from them.", "path": "skills/pdf", "native_in": ["claude", "codex", "antigravity"]},
+  {"name": "docx", "description": "Create, read and edit Word documents (.docx), including tracked changes, comments and templates.", "path": "skills/docx", "native_in": ["claude", "codex", "antigravity"]},
+  {"name": "xlsx", "description": "Open, edit and create spreadsheets (.xlsx, .csv): formulas, formatting, charts and cleaning messy tables.", "path": "skills/xlsx", "native_in": ["claude", "codex", "antigravity"]},
+  {"name": "pptx", "description": "Create and edit PowerPoint slide decks (.pptx), layouts, speaker notes and templates.", "path": "skills/pptx", "native_in": ["claude", "codex", "antigravity"]},
+  {"name": "frontend-design", "description": "Guidance for distinctive visual design when building a new web UI: typography, colour, layout.", "path": "skills/frontend-design", "native_in": ["claude", "codex", "antigravity"]},
+  {"name": "systematic-debugging", "description": "Find the root cause of a bug, test failure or unexpected behaviour before proposing a fix.", "path": "skills/systematic-debugging", "native_in": ["claude", "codex", "antigravity"]}
+ ]
+}

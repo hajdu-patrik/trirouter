@@ -615,3 +615,98 @@ def test_tier_agents_are_generated_on_the_substitute_model(fake):
     tiers = {"test": {"model": "sonnet", "efforts": ["high"], "agent": "test-worker-{effort}"}}
     assert list(hub._tier_variants("claude", tiers, "{model}-worker-{effort}")) == \
         [("test-worker-{effort}", "opus", "high", "test-worker")]
+
+
+def vendor_catalog(*extra):
+    """Antigravity offers two vendors: a Claude deep model sits before the Gemini ones in catalog order."""
+    catalog = json.loads(json.dumps(CATALOG))
+    catalog["antigravity"]["models"].insert(0, {"id": "claude-big", "selectable": True, "role": "deep", "levels": [],
+                                                "slug": "{id}"})
+    (core.CFG_DIR / "models.json").write_text(json.dumps(catalog), encoding="utf-8")
+
+
+def test_fallback_stays_with_the_vendor_before_the_role(fake):
+    vendor_catalog()
+    retire("antigravity", "gem-pro")
+    assert core.available_model("antigravity", "gem-pro") == "gem-flash"   # not the other vendor's deep model
+    path = D.local_file()
+    data = local()
+    data["antigravity"]["gem-orch"] = {"selectable": True, "role": "deep", "levels": [], "slug": "{id}"}
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert core.available_model("antigravity", "gem-pro") == "gem-orch"    # same vendor and role
+
+
+TARGETS = {
+    "_comment": "x",
+    "claude": {"machine_default_model": "sonnet", "tiers": {
+        "main": "Answer directly.",
+        "deep": {"model": "opus", "text": "t"},
+        "cli:antigravity": {"model": "gem-pro", "efforts": ["high"], "text": "t"}},
+        "verify": {"codex": "Review it (codex, `--model gpt-a --effort high`).",
+                   "antigravity": "Solve it (antigravity, `--model gem-pro-high`) and compare."}},
+    "antigravity": {"tiers": {"deep": {"model": "gem-pro", "text": "t"}, "fast": {"model": "gem-flash", "text": "t"}}},
+    "claude-chat": {"tiers": {"deep": {"model": "opus", "text": "t"}}},
+}
+
+
+def write_targets(targets=TARGETS):
+    (core.CFG_DIR / "targets.json").write_text(json.dumps(targets), encoding="utf-8")
+
+
+def test_named_models_cover_tiers_cli_tiers_and_verify_lines(fake):
+    write_targets()
+    named = D.named_models()
+    assert named[("antigravity", "gem-pro")] == ["claude cli:antigravity", "claude verify antigravity", "antigravity deep"]
+    assert named[("codex", "gpt-a")] == ["claude verify codex"]
+    assert named[("claude", "sonnet")] == ["claude default"] and ("claude", "opus") in named
+    assert len(named) == 5
+
+
+def test_check_targets_is_quiet_while_every_named_model_is_offered(fake):
+    write_targets()
+    assert D.check_targets() == (5, [])
+
+
+def test_check_targets_names_the_missing_model_and_its_substitute(fake):
+    vendor_catalog()
+    write_targets()
+    retire("antigravity", "gem-pro")
+    named, warnings = D.check_targets()
+    assert named == 5 and len(warnings) == 1
+    text = warnings[0]
+    assert text.startswith("gem-pro (Antigravity; claude cli:antigravity, claude verify antigravity, antigravity deep)")
+    assert "uses gem-flash instead" in text and "another vendor" not in text
+    assert "models --discover" in text
+
+
+def test_check_targets_warns_when_the_substitute_belongs_to_another_vendor(fake):
+    vendor_catalog()
+    write_targets()
+    retire("antigravity", "gem-pro", "gem-flash")
+    assert "uses claude-big (another vendor) instead" in D.check_targets()[1][0]
+
+
+def test_doctor_and_models_warn_about_a_retired_target_model(fake, capsys):
+    write_targets()
+    doctor.report_targets()
+    assert "[OK]  Target models" in capsys.readouterr().out
+    retire("antigravity", "gem-pro")
+    doctor.report_targets()
+    assert "[!!]  Target model " in capsys.readouterr().out
+    fake.agy_list = (0, agy_text("gem-flash-low", "gem-flash-high"))
+    assert cli.main(["models", "--discover", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "[!!]  gem-pro (Antigravity;" in out and "uses gem-flash instead" in out
+
+
+def test_verify_line_names_the_substitute_of_a_retired_model(fake):
+    line = TARGETS["claude"]["verify"]["antigravity"]
+    assert core.verify_text("antigravity", line) == line   # still offered: unchanged
+    vendor_catalog()
+    retire("antigravity", "gem-pro")
+    assert core.verify_pinned_model("antigravity", line) == ("gem-pro", "high")
+    assert core.verify_text("antigravity", line) == "Solve it (antigravity, `--model gem-flash-high`) and compare."
+    data = local()
+    data["antigravity"]["gem-orch"] = {"selectable": True, "role": "deep", "levels": [], "slug": "{id}"}
+    D.local_file().write_text(json.dumps(data), encoding="utf-8")
+    assert "`--model gem-orch`" in core.verify_text("antigravity", line)   # no effort levels: the bare id

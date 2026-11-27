@@ -17,12 +17,29 @@ change, what changed rather than how; dates are ISO 8601.
 - Tab completion offers the tool names after `providers enable` / `providers disable`.
 - `remote --add-folder NAME=DIR` / `--remove-folder NAME` give several folders their own Claude Remote Control server,
   each opening its own named session at logon with `--start-session=on`.
+- `doctor` and `models` warn when a model named in the routing targets is no longer available and name its substitute.
+- `doctor` shows how many recent Claude prompts ran in an Opus or Fable session and points to `models --main=sonnet`.
+- A `PostToolUse` hook logs the model each subagent really ran on; the guard log records the session's effort
+  (run `setup` again to add the hook).
+- The routing evaluation also checks skill selection, against a fixed sample catalog.
 
 ### Removed
 - `setup --no-migrate` and `--no-completion` (use `--skip=migrate` / `--skip=completion`), `setup --jev-token` and
   `--openrouter-key` (use `--jev-token-stdin`); each now says what replaces it.
 
 ### Changed
+- Agents that only stand in for a tool (web-fetch, Explore, claude-code-guide, statusline-setup) are no longer held
+  to the subagent budget.
+- Agents that run on the session's model (Plan, custom agents without a pinned model) get the routed worker's model,
+  not only general-purpose ones.
+- A retired model falls back to one of the same vendor first, so a missing Gemini model no longer turns into Claude
+  Opus inside Antigravity; the Antigravity cross-check names the model actually available.
+- The local distilled model is judged on the whole decision (tier, delegated effort, web note) before it may skip
+  JEV, never decides a research request, and an older model file is retrained.
+- The hook daemon loads the distilled model in the background after a start or a reload, so the first prompt
+  does not wait for it.
+- JEV gets 1.2 s instead of 1.8 s before the local classifier decides, and a busy decision cache no longer delays
+  the answer.
 - `config.json` is read the same way everywhere: a file saved with a byte-order mark or holding something other
   than an object no longer breaks a command or silently drops the settings.
 - A huge pasted prompt is routed faster: plain-ASCII text skips the accent folding and the safety check runs once.
@@ -34,6 +51,10 @@ change, what changed rather than how; dates are ISO 8601.
   (setuptools 77 or newer); the test extra needs pytest 9.
 
 ### Fixed
+- Research requests ("nézz utána", "kutatás", "look it up", "research ...") are recognised, with or without accents,
+  and keep the web-search note even when JEV files them as general requests.
+- On Windows a log line that cannot get the file lock is skipped instead of overwriting another line, and the log
+  readers skip a damaged line.
 - README lists `providers` and `uninstall` among the everyday commands.
 - Switching Antigravity off on Windows also ends its daemon when it was started hidden, not only through its own stop.
 - CI: the installer dry run uses `--skip=migrate`, and a full install, hook call and uninstall run end to end on Linux and macOS.

@@ -41,3 +41,22 @@ def test_verdict_checks_and_states_every_target():
     for metric, value in (("task", 0.84), ("uncertain", 0.31), ("destr_recall", 0.99), ("destr_fp", 0.05), ("lang", 0.99),
                           ("level0_delegated", 0.06)):
         assert ev.verdict({**measured, metric: value}, ev.TARGETS)[0] is False, metric
+
+
+def skill_out(expected, picked, offered=True, commits=1):
+    return {"prompt": "p", "expected": expected, "picked": picked, "offered": offered if expected else None, "commits": commits}
+
+
+def test_skill_verdict_gates_pick_and_offer(capsys):
+    assert ev.skill_verdict([skill_out("pdf", "pdf"), skill_out("", ""), skill_out("xlsx", "", commits=0)])
+    assert "Skill pick:           100%" in capsys.readouterr().out
+    assert not ev.skill_verdict([skill_out("pdf", "pdf"), skill_out("", "pdf")])         # a skill picked for no reason
+    assert not ev.skill_verdict([skill_out("pdf", "pdf"), skill_out("docx", "", offered=False, commits=0)])  # never offered
+    assert "NOT OFFERED" in capsys.readouterr().out
+
+
+def test_skill_set_runs_against_the_fixture_catalog_and_restores_the_real_one(monkeypatch):
+    sentinel = Path("not-the-fixture.json")
+    monkeypatch.setattr(ev.core.catalog, "CATALOG", sentinel)
+    assert ev.evaluate_skills(ev.ROOT / "eval" / "skill_prompts.csv")
+    assert ev.core.catalog.CATALOG == sentinel

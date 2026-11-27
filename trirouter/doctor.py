@@ -176,6 +176,7 @@ def report_config():
     line(True, "Per-account model overrides", "yes" if (STATE / "models.local.json").exists()
          else f"no ({P.command_hint('models')})")
     report_discovery(cfg)
+    report_targets()
     return cfg
 
 
@@ -225,6 +226,20 @@ def report_discovery(cfg):
     line(True, "Daily model check", detail)
 
 
+def report_targets():
+    """Models targets.json names that their tool no longer offers, with the model the router uses instead."""
+    try:
+        from . import discovery
+        named, warnings = discovery.check_targets()
+    except Exception as exc:  # noqa: BLE001 - a read-only report never fails
+        line(False, "Target models", f"unreadable ({type(exc).__name__})")
+        return
+    if not warnings:
+        line(True, "Target models", f"all {named} models named in targets.json are available")
+    for text in warnings:
+        line(False, "Target model", text)
+
+
 def report_interpreters(claude_settings, cfg_toml):
     print("\n== Interpreter used by hooks and MCP")
     for label, exe in interpreters(claude_settings, cfg_toml):
@@ -257,15 +272,18 @@ def last_prompts(log):
 
 def _jsonl(path, limit):
     """The JSON objects among the file's last `limit` lines; a line that is not one is skipped."""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[-limit:]
+    except OSError:
+        return []
     rows = []
-    if path.exists():
-        for raw in path.read_text(encoding="utf-8", errors="replace").splitlines()[-limit:]:
-            try:
-                row = json.loads(raw)
-            except ValueError:
-                continue
-            if isinstance(row, dict):
-                rows.append(row)
+    for raw in lines:
+        try:
+            row = json.loads(raw)
+        except ValueError:  # a torn line: two hooks wrote at once
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
     return rows
 
 
@@ -279,6 +297,7 @@ def delegation_compliance(routed, subagents):
             continue
         nxt = next((t["ts"] for t in turns[i + 1:] if t["session"] == e["session"]), "9999")
         started = [s.get("agent_type") for s in subagents if s.get("session") == e["session"]
+                   and s.get("event") != "PostToolUse"
                    and ((s.get("prompt_id") == e["prompt_id"]) if s.get("prompt_id") and e.get("prompt_id")
                         else e["ts"] <= s.get("ts", "") < nxt)]
         key = "followed" if e["target_agent"] in started else "elsewhere" if started else "in_session"
@@ -291,7 +310,7 @@ GUARD_DAYS = 7
 
 def guard_summary(rows, days=GUARD_DAYS, now=None):
     """{"deny", "model", "prompts"} over the guard log's last `days` days: subagent calls denied over the routed
-    budget, general-purpose calls given the routed worker's model, and the distinct prompts involved."""
+    budget, agents on the session's model given the routed worker's family, and the distinct prompts involved."""
     now = now or datetime.datetime.now()
     since = (now - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
     recent = [r for r in rows if isinstance(r, dict) and str(r.get("ts", "")) >= since]
@@ -311,6 +330,33 @@ def report_guard(cfg=None):
          f"{c['model']} given the routed worker's model ({c['prompts']} prompt(s))")
 
 
+SESSION_MODEL_DAYS = 7
+OPUS_SHARE_HINT_PCT = 50
+COSTLY_FAMILIES = ("opus", "fable")
+
+
+def session_model_share(rows, days=SESSION_MODEL_DAYS, now=None):
+    """(prompts that ran in an opus or fable session, Claude prompts with a known session model) in the last `days` days."""
+    now = now or datetime.datetime.now()
+    since = (now - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
+    models = [r["session_model"] for r in rows if r.get("provider") == "claude" and r.get("session_model")
+              and str(r.get("ts", "")) >= since]
+    return sum(core.claude_family(m) in COSTLY_FAMILIES for m in models), len(models)
+
+
+def report_session_model(now=None):
+    """Share of the week's Claude prompts in an opus or fable session: the biggest cost lever is the session's model."""
+    costly, total = session_model_share(_jsonl(STATE / "logs" / "routing.jsonl", 5000), now=now)
+    if not total:
+        line(True, "Claude session model", f"no Claude prompt logged in the last {SESSION_MODEL_DAYS} days")
+        return
+    pct = round(100 * costly / total)
+    detail = f"last {SESSION_MODEL_DAYS} days: {costly}/{total} Claude prompts ({pct}%) ran in an opus or fable session"
+    if pct > OPUS_SHARE_HINT_PCT:
+        detail += f" - sessions on sonnet cost less, the router still escalates: {P.command_hint('models --main=sonnet')}"
+    line(pct <= OPUS_SHARE_HINT_PCT, "Claude session model", detail)
+
+
 def report_activity():
     print("\n== Router activity (~/.trirouter/logs/routing.jsonl)")
     last = last_prompts(STATE / "logs" / "routing.jsonl")
@@ -326,6 +372,7 @@ def report_activity():
         total = sum(c.values())
         line(True, "Delegation compliance", f"{c['followed']}/{total} turns used the advised worker, "
              f"{c['elsewhere']} another agent, {c['in_session']} answered in-session" if total else "no advised worker yet")
+    report_session_model()
     report_guard(P.read_config(STATE / "config.json"))
 
 

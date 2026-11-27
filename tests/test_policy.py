@@ -58,6 +58,7 @@ def main():
         sel = [m for m in cat.values() if m.get("selectable")]
         print(f"[OK]   models.json {p}: {len(sel)} selectable model(s), {len(cat) - len(sel)} not selectable")
         errors += role_errors(p, sel)
+    errors += verify_errors(catalogs)
 
     for e in errors:
         print(f"[FAIL] {e}")
@@ -76,6 +77,20 @@ def role_errors(provider, selectable):
         if "agent_tier" in m and (provider != "antigravity" or m["agent_tier"] not in AGY_AGENT_TIERS):
             errors.append(f"{where}: agent_tier '{m['agent_tier']}' (Antigravity only: {sorted(AGY_AGENT_TIERS)})")
     return errors
+
+
+def verify_errors(catalogs):
+    """A verify line pins a model by hand (`--model ...`): it must be a selectable one of the tool it names."""
+    from trirouter import discovery
+    return [f"targets.json {where}: model '{model}' is not selectable in models.json[{tool}]"
+            for (tool, model), wheres in discovery.named_models().items() for where in wheres
+            if " verify " in where and not catalogs.get(tool, {}).get(model, {}).get("selectable")]
+
+
+def test_verify_lines_are_read_as_pinned_models():
+    from trirouter import discovery
+    pinned = [w for wheres in discovery.named_models().values() for w in wheres if " verify " in w]
+    assert len(pinned) >= 2  # else verify_errors would check nothing
 
 
 def test_model_policy():

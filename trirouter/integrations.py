@@ -180,15 +180,18 @@ def _strip_router(groups):
 
 HOOK_EVENTS = {
     # Stop, StopFailure, SessionEnd release the queue; SubagentStart logs the delegate; SessionStart starts the daemon
-    # and the daily checks; PostModelSwitch records the model; PreToolUse (Agent tool) guards the subagent budget
+    # and the daily checks; PostModelSwitch records the model; PreToolUse (Agent tool) guards the subagent budget,
+    # PostToolUse (Agent tool) logs the model the subagent really used
     "claude": ("UserPromptSubmit", "Stop", "StopFailure", "SessionEnd", "SubagentStart", "SessionStart",
-               "PostModelSwitch", "PreToolUse"),
+               "PostModelSwitch", "PreToolUse", "PostToolUse"),
     "codex": ("UserPromptSubmit", "Stop"),
 }
+AGENT_TOOL_MATCHER = "^(Agent|Task)$"  # the subagent tool (Task: its former name); anchored: not TaskCreate
 # (provider, event) -> the hook group's "matcher"; an event not listed gets a group without one
 HOOK_MATCHERS = {
     ("codex", "UserPromptSubmit"): "*",
-    ("claude", "PreToolUse"): "^(Agent|Task)$",  # the subagent tool (Task: its former name); anchored: not TaskCreate
+    ("claude", "PreToolUse"): AGENT_TOOL_MATCHER,
+    ("claude", "PostToolUse"): AGENT_TOOL_MATCHER,
 }
 ROUTER_EVENTS = tuple(dict.fromkeys(e for events in HOOK_EVENTS.values() for e in events))
 
