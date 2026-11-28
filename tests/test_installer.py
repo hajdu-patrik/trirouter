@@ -115,9 +115,8 @@ def isolate_launcher(tmp_path, monkeypatch):
     return store
 
 
-def test_install_hooks_idempotent_and_uninstall(tmp_path, monkeypatch):
-    paths = {k: tmp_path / Path(v).relative_to(P.HOME) for k, v in P.PATHS.items()}
-    monkeypatch.setattr(P, "PATHS", paths)
+def test_install_hooks_idempotent_and_uninstall(tmp_path, monkeypatch, home_paths):
+    paths = home_paths(tmp_path)
     monkeypatch.setattr(P, "claude_desktop_config", lambda: tmp_path / "claude_desktop_config.json")
     monkeypatch.setattr(install_hooks, "SHIM_HOOK", tmp_path / "bin" / "run_hook.py")
     monkeypatch.setattr(install_hooks, "SHIM_MCP", tmp_path / "bin" / "mcp_server.py")
@@ -261,9 +260,8 @@ def test_mcp_command_is_unquoted_interpreter(tmp_path, monkeypatch):
     assert Path(cmd.replace("/", "\\") if P.IS_WINDOWS else cmd).name.startswith("python")
 
 
-def test_bad_json_config_is_reported_not_fatal(tmp_path, monkeypatch, capsys):
-    paths = {k: tmp_path / Path(v).relative_to(P.HOME) for k, v in P.PATHS.items()}
-    monkeypatch.setattr(P, "PATHS", paths)
+def test_bad_json_config_is_reported_not_fatal(tmp_path, monkeypatch, capsys, home_paths):
+    paths = home_paths(tmp_path)
     monkeypatch.setattr(P, "claude_desktop_config", lambda: tmp_path / "cd.json")
     monkeypatch.setattr(install_hooks, "SHIM_HOOK", tmp_path / "bin" / "run_hook.py")
     monkeypatch.setattr(install_hooks, "SHIM_MCP", tmp_path / "bin" / "mcp_server.py")
@@ -386,3 +384,13 @@ def test_an_older_install_gains_the_post_tool_use_hook_and_keeps_foreign_ones(tm
     codex.write_text(json.dumps({"hooks": {"PostToolUse": [foreign]}}), encoding="utf-8")
     install_hooks.claude_codex_hooks(codex, "codex", install_hooks.Writer(True), transport="command")
     assert json.loads(codex.read_text(encoding="utf-8"))["hooks"]["PostToolUse"] == [foreign]  # Codex: not ours
+
+
+def test_home_paths_keeps_temp_paths_when_home_lies_outside_the_temp_root(tmp_path, monkeypatch, home_paths):
+    """The Linux and macOS layout (/tmp outside HOME) on any OS: a temp path stays put, a home path moves."""
+    fake_home = Path(os.path.abspath(os.sep)) / "no-such-home"
+    monkeypatch.setattr(P, "HOME", fake_home)
+    monkeypatch.setattr(P, "PATHS", {"settings": fake_home / ".claude" / "settings.json", "agents": tmp_path / "agents"})
+    paths = home_paths(tmp_path / "home")
+    assert paths == {"settings": tmp_path / "home" / ".claude" / "settings.json", "agents": tmp_path / "agents"}
+    assert P.PATHS == paths

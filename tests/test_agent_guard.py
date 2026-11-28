@@ -402,9 +402,8 @@ def test_empty_env_is_removed():
     assert cfg == {}
 
 
-def test_remembered_models_survive_setup_and_leave_with_uninstall(tmp_path, monkeypatch):
-    paths = {k: tmp_path / Path(v).relative_to(P.HOME) for k, v in P.PATHS.items()}
-    monkeypatch.setattr(P, "PATHS", paths)
+def test_remembered_models_survive_setup_and_leave_with_uninstall(tmp_path, monkeypatch, home_paths):
+    paths = home_paths(tmp_path)
     monkeypatch.setattr(P, "claude_desktop_config", lambda: tmp_path / "claude_desktop_config.json")
     (tmp_path / "config.json").write_text(json.dumps({"claude": {"main_model": "opus", "subagent_model": "nope"}}),
                                           encoding="utf-8")
@@ -441,7 +440,9 @@ def write_concurrently(path, writers, per_writer, max_bytes=0, wait=2.0):
     procs = [subprocess.Popen([sys.executable, "-c", WRITER, str(ROOT), str(w), str(path), str(per_writer),
                                str(max_bytes), str(wait)]) for w in range(writers)]
     assert all(p.wait(timeout=120) == 0 for p in procs)
-    return [json.loads(line) for line in Path(path).read_bytes().decode("utf-8").split("\n")[:-1]]  # torn: no parse
+    # Linux fstat can see an unlocked append half done, so the cut-line repair adds a blank line: harmless, readers skip it
+    lines = [line for line in Path(path).read_bytes().decode("utf-8").split("\n")[:-1] if line]
+    return [json.loads(line) for line in lines]  # torn: no parse
 
 
 def check_lines(path, writers, per_writer):

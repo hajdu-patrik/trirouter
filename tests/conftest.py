@@ -66,6 +66,23 @@ def isolated_machine(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture
+def home_paths(tmp_path_factory, monkeypatch):
+    """Moves platforms.PATHS under a scratch home and returns them; a path already in pytest's temp root stays put
+    (on Linux and macOS that root lies outside HOME, so relative_to(HOME) would fail)."""
+    from trirouter import platforms
+    temp_root = tmp_path_factory.getbasetemp().resolve()
+
+    def move(home):
+        paths = {}
+        for key, value in platforms.PATHS.items():
+            path = Path(value)
+            paths[key] = path if path.resolve().is_relative_to(temp_root) else home / path.relative_to(platforms.HOME)
+        monkeypatch.setattr(platforms, "PATHS", paths)
+        return paths
+    return move
+
+
+@pytest.fixture
 def scans(tmp_path, monkeypatch):
     """A fake scanner: verdict by skill name; returns the list of scanned names."""
     from skillscan_helpers import REPORTS

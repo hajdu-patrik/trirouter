@@ -18,7 +18,7 @@ TOKEN = "t" * 43
 
 
 @pytest.fixture(autouse=True)
-def isolated(tmp_path, monkeypatch):
+def isolated(tmp_path, monkeypatch, home_paths):
     monkeypatch.setattr(core, "STATE_DIR", tmp_path)
     monkeypatch.setattr(core, "BACKEND", "local")
     monkeypatch.setattr(core, "KEEPALIVE", False)
@@ -26,8 +26,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(hooks, "SUBAGENT_LOG", tmp_path / "logs" / "subagents.jsonl")
     monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
     monkeypatch.delenv("JEV_OPENROUTER_API_KEY", raising=False)
-    paths = {k: tmp_path / "home" / Path(v).relative_to(P.HOME) for k, v in P.PATHS.items()}
-    monkeypatch.setattr(P, "PATHS", paths)
+    home_paths(tmp_path / "home")
     return tmp_path
 
 
