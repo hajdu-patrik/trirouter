@@ -3,13 +3,72 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: &prose
+      - README.md
+      - CHANGELOG.md
+      - LICENSE.md
+      - CLAUDE.md
+      - trirouter/CLAUDE.md
+      - tests/CLAUDE.md
+      - docs/remote-access.md
+      - docs/speech-to-text.md
   pull_request:
+    paths-ignore: *prose
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# a newer push to the same ref makes the older run pointless
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  checks:
+    runs-on: ubuntu-latest
+    outputs:
+      e2e: ${{ steps.changes.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: python -m pip install -e .[dev]
+      - name: Lint (unused imports and names)
+        run: python -m pyflakes trirouter tests eval install.py
+      - name: Generated files in sync (docs/cli.md)
+        run: python -m trirouter sync --check
+      - name: Routing evaluation (Hungarian + English)
+        run: python eval/eval_router.py
+      - name: Does the change touch the install path?
+        id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          # path prefixes the end-to-end steps exercise; tests/test_ci.py checks that each one exists
+          E2E_PATHS: >-
+            install.py pyproject.toml tests/smoke_install.py .github/workflows/
+            trirouter/__init__.py trirouter/__main__.py trirouter/cli.py trirouter/cliparse.py
+            trirouter/completion.py trirouter/daemon.py trirouter/doctor.py trirouter/hooks.py
+            trirouter/integrations.py trirouter/platforms.py trirouter/sync.py
+            trirouter/config/ trirouter/skills/ trirouter/templates/
+        run: |
+          e2e=false
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            e2e=true  # manual run, new branch or rewritten history: no base to compare with
+          else
+            for f in $(git diff --name-only "$BASE" HEAD); do
+              for p in $E2E_PATHS; do
+                case "$f" in "$p"*) e2e=true ;; esac
+              done
+            done
+          fi
+          echo "e2e=$e2e" | tee -a "$GITHUB_OUTPUT"
+
   test:
+    needs: checks
     strategy:
       fail-fast: false
       matrix:
@@ -22,20 +81,15 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -e .[dev]
-      - name: Lint (unused imports and names)
-        run: python -m pyflakes trirouter tests eval install.py
       - name: Unit tests
         run: python -m pytest tests -q
-      - name: Generated files in sync (docs/cli.md)
-        run: python -m trirouter sync --check
-      - name: Routing evaluation (Hungarian + English)
-        run: python eval/eval_router.py
-      - name: Installer dry run
-        run: python install.py --dry-run --yes --providers=claude,codex,antigravity --skip=migrate
-      - name: End-to-end install in a scratch HOME (Linux, macOS)
-        if: runner.os != 'Windows'
-        run: python tests/smoke_install.py
       - name: Package entry points
         run: |
           python -m trirouter --help
           trirouter --help
+      - name: Installer dry run
+        if: needs.checks.outputs.e2e == 'true'
+        run: python install.py --dry-run --yes --providers=claude,codex,antigravity --skip=migrate
+      - name: End-to-end install in a scratch HOME (Linux, macOS)
+        if: needs.checks.outputs.e2e == 'true' && runner.os != 'Windows'
+        run: python tests/smoke_install.py
