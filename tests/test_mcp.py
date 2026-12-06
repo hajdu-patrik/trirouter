@@ -14,6 +14,7 @@ def skills(tmp_path, monkeypatch):
     entries = [{"name": "plugin:demo", "path": str(folder), "native_in": ["claude"], "description": "A demo skill"},
                {"name": "gone", "path": str(tmp_path / "missing"), "native_in": [], "description": "No folder"}]
     monkeypatch.setattr(mcp_tools.catalog, "load_catalog", lambda: entries)
+    monkeypatch.setattr(mcp_tools.catalog, "SOURCES", [(tmp_path, False, ["claude"], None)])
     return entries
 
 

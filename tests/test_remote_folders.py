@@ -39,7 +39,7 @@ def test_each_folder_gets_its_own_named_server_and_the_single_one_goes(windows, 
     assert '"C:\\bin\\claude.exe" remote-control --name web\r\n' in script("web")
     assert f'cd /d "{tmp_path / "docs"}"' in script("docs")
     assert not (remote.BIN / "claude-remote.cmd").exists()
-    assert any("Unregister-ScheduledTask" in c and f'"{remote.TASK_CLAUDE}"' in c for c in windows)
+    assert any("Unregister-ScheduledTask" in c and f"'{remote.TASK_CLAUDE}'" in c for c in windows)
     watchdog = (remote.BIN / "remote-watchdog.ps1").read_text(encoding="utf-8")
     assert f"'{remote.TASK_CLAUDE} - web', '{remote.TASK_CLAUDE} - docs'" in watchdog
 

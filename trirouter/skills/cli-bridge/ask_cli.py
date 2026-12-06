@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 TIMEOUT_S = int(os.environ.get("CLI_BRIDGE_TIMEOUT", "600"))
@@ -30,7 +31,7 @@ def plain_word(value):
 
 def build(tool, exe, model, effort, prompt):
     if tool == "codex":
-        argv = [exe, "exec", "--skip-git-repo-check"]
+        argv = [exe, "exec", "--skip-git-repo-check", "-s", "read-only"]
         if model:
             argv += ["-m", model]
         if effort:
@@ -45,11 +46,30 @@ def build(tool, exe, model, effort, prompt):
     return argv + ["-p", prompt], None
 
 
+def _is_temp_prompt_file(path):
+    """True only for a regular (non-symlink) file inside ~/.trirouter/tmp or the OS temp dir."""
+    if path.is_symlink():
+        return False
+    try:
+        resolved = path.resolve(strict=True)
+    except OSError:
+        return False
+    state_tmp = Path(os.environ.get("TRIROUTER_HOME") or Path.home() / ".trirouter") / "tmp"
+    for root in (state_tmp, Path(tempfile.gettempdir())):
+        try:
+            if resolved.is_relative_to(root.resolve()):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def read_prompt(prompt_file):
-    """The prompt text: the file's content (the file is removed once read), else stdin."""
+    """The prompt text: the file's content (removed once read only when inside a temp folder), else stdin."""
     if prompt_file:
         data = prompt_file.read_bytes()
-        prompt_file.unlink()
+        if _is_temp_prompt_file(prompt_file):
+            prompt_file.unlink()
     else:
         data = sys.stdin.buffer.read()
     return data.decode("utf-8-sig", errors="replace").strip()

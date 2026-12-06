@@ -52,6 +52,9 @@ change, what changed rather than how; dates are ISO 8601.
   (setuptools 77 or newer); the test extra needs pytest 9.
 
 ### Fixed
+- Security hardening across skill linking, remote-access scripts, quarantine restore, MCP skill reads, the hook daemon,
+  secret redaction and `cli-bridge` prompt-file cleanup.
+- Faster prompt routing and lower hook daemon overhead.
 - Research requests ("nézz utána", "kutatás", "look it up", "research ...") are recognised, with or without accents,
   and keep the web-search note even when JEV files them as general requests.
 - Every form of the Hungarian "hiba" (error) counts as a coding word ("hibának", "hibaüzenet", "hibásan"), so

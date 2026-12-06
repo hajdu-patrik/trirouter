@@ -15,24 +15,31 @@ DPAPI = "dpapi"
 
 PLAIN, PROTECTED, UNREADABLE, NONE = "plaintext", "protected", "unreadable", "none"
 
-# Each pattern keeps its `keep` group (a label, "Bearer", the URL user) and masks the `secret` after it: values after a
-# password / key label, bearer tokens, URL passwords, tokens by shape (OpenAI, GitHub, Google, Slack, AWS, JWT).
+# Each pattern keeps its `keep` group (a label, "Bearer", the URL user) and masks the `secret` after it: PEM private
+# keys, labeled passwords/tokens, bearer/basic auth, URL passwords, and tokens by shape (OpenAI, GitHub, Google, AWS, JWT).
 _SECRET_RES = (
+    re.compile(r"(?P<keep>-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)(?P<secret>[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----)"),
     re.compile(r"(?P<keep>\b(?:password|passwd|pwd|api[_-]?key|secret[_-]?key|access[_-]?key|auth[_-]?token"
-               r"|api[_-]?token)\b\s*[=:]\s*[\"']?)(?P<secret>[^\s\"']{4,})", re.I),
-    re.compile(r"(?P<keep>\bbearer\s+)(?P<secret>[\w.~+/=-]{8,})", re.I),
+               r"|api[_-]?token|x-trirouter-token)\b\s*[=:]\s*[\"']?)(?P<secret>[^\s\"']{4,})", re.I),
+    re.compile(r"(?P<keep>\b(?:bearer|basic)\s+)(?P<secret>[\w.~+/=-]{8,})", re.I),
     re.compile(r"(?P<keep>://[^\s/:@]+:)(?P<secret>[^\s/@]+)(?=@)"),
     re.compile(r"(?P<keep>)(?P<secret>sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}"
-               r"|xox[abp]-[\w-]{10,}|\bAKIA[0-9A-Z]{16}\b|\b\d/0A[\w-]{20,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}"
-               r"|\b(?=[\w+=-]*\d)(?=[\w+=-]*[A-Za-z])[\w+=-]{32,}\b)"),
+               r"|xox[abp]-[\w-]{10,}|\bAKIA[0-9A-Z]{16}\b|\b\d/0A[\w-]{20,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})"),
 )
+# Linear-time scan for generic long mixed-alphanumeric tokens (no lookahead backtracking on hyphenated logs).
+_LONG_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_+=-])[\w+=-]{32,}(?![A-Za-z0-9_+=-])")
+
+
+def _redact_long_token(match):
+    tok = match.group(0)
+    return "[redacted]" if any(c.isdigit() for c in tok) and any(c.isalpha() for c in tok) else tok
 
 
 def redact(text):
     """Masks the secrets a prompt may carry before the text is logged or sent to JEV."""
     for pattern in _SECRET_RES:
         text = pattern.sub(lambda m: m.group("keep") + "[redacted]", text)
-    return text
+    return _LONG_TOKEN_RE.sub(_redact_long_token, text)
 
 
 def _dpapi(encrypt, data):
@@ -79,7 +86,8 @@ def protect(value):
         return value
     try:
         return {DPAPI: base64.b64encode(_dpapi(True, value.encode("utf-8"))).decode("ascii")}
-    except (OSError, ValueError, ImportError, AttributeError):
+    except (OSError, ValueError, ImportError, AttributeError) as exc:
+        print(f"[WARN] trirouter: DPAPI encryption failed ({type(exc).__name__}); storing key as plaintext", file=sys.stderr)
         return value
 
 

@@ -17,6 +17,7 @@ PROVIDERS = ["claude", "codex", "antigravity"]
 BUNDLED = Path(__file__).resolve().parent / "skills"  # skills shipped with trirouter: never catalog-only
 # A skill name is written into the model's context verbatim: a plain identifier, optionally "<vendor>:<name>".
 NAME_RE = re.compile(r"[\w:.-]{1,80}")
+DIR_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$")  # plain skill folder name: no shell chars or traversal
 
 SOURCES = [
     # (root, recursive, native_in, name prefix). The prefixes match Claude's own skill names, so
@@ -124,6 +125,10 @@ def valid_name(name):
     return isinstance(name, str) and bool(NAME_RE.fullmatch(name))
 
 
+def safe_dir_name(name):
+    return isinstance(name, str) and bool(DIR_NAME_RE.fullmatch(name)) and ".." not in name
+
+
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 
@@ -133,7 +138,8 @@ def known_path(path):
     if not isinstance(path, str) or not path or ".." in PurePath(path).parts or _CONTROL_RE.search(path):
         return False
     p = PurePath(os.path.normcase(path))
-    return any(p.is_relative_to(PurePath(os.path.normcase(str(root)))) for root, _, _, _ in SOURCES)
+    roots = [HUB, *(root for root, _, _, _ in SOURCES)]
+    return any(p.is_relative_to(PurePath(os.path.normcase(str(root)))) for root in roots)
 
 
 def _skill_dirs(root, recursive):
@@ -168,11 +174,13 @@ def catalog_only_patterns():
 
 
 def is_bundled(skill_dir, bundled=None):
-    """A skill that ships with trirouter (also from a moved clone: <any>/trirouter/skills)."""
-    parent = Path(os.path.realpath(skill_dir)).parent
-    if parent == Path(os.path.realpath(bundled or BUNDLED)):
+    """A skill that ships with trirouter (also from a moved clone: <any>/trirouter/skills/<known bundled skill>)."""
+    base = Path(os.path.realpath(bundled or BUNDLED))
+    resolved = Path(os.path.realpath(skill_dir))
+    if resolved.parent == base:
         return True
-    return tuple(os.path.normcase(x) for x in parent.parts[-2:]) == (os.path.normcase("trirouter"), "skills")
+    return (tuple(os.path.normcase(x) for x in resolved.parent.parts[-2:]) == (os.path.normcase("trirouter"), "skills")
+            and (base / resolved.name).is_dir())
 
 
 def is_catalog_only(skill_dir, patterns, bundled=None):

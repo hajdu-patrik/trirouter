@@ -1,18 +1,21 @@
 """Reloads a package's modules in place when its .py or config .json files change on disk."""
 import importlib
 import sys
+import time
 from pathlib import Path
 
 
 class HotReloader:
     """Mtime-scans the package and re-imports `target` fresh after a change; a failed reload keeps the old code."""
 
-    def __init__(self, package, root, target, keep=()):
+    def __init__(self, package, root, target, keep=(), min_interval_s=0.0):
         self.package, self.root, self.target = package, Path(root), target
         self.keep = {f"{package}.{name}" for name in keep}
+        self.min_interval_s = min_interval_s
         self.module = None
         self.warning = ""
         self._seen = {}
+        self._checked_at = 0.0
 
     def _signature(self):
         files = [*self.root.glob("*.py"), *self.root.glob("config/*.json")]
@@ -34,7 +37,13 @@ class HotReloader:
 
     def stale(self):
         """True when the next current() call would (re)load: nothing loaded yet, or a file changed."""
-        return self.module is None or self._signature() != self._seen
+        if self.module is None:
+            return True
+        now = time.monotonic()
+        if self.min_interval_s and now - self._checked_at < self.min_interval_s:
+            return False
+        self._checked_at = now
+        return self._signature() != self._seen
 
     def current(self):
         """The target module, reloaded first if a source or config file changed since the last load."""
@@ -55,4 +64,5 @@ class HotReloader:
                 raise
             return self.module
         self.module, self._seen, self.warning = module, sig, ""
+        self._checked_at = time.monotonic()
         return module

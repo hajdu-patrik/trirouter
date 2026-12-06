@@ -5,6 +5,8 @@ from pathlib import Path
 from . import catalog, core
 
 MAX_SKILL_CHARS = 20000
+MAX_SKILL_LIMIT = 100
+VALID_PROVIDERS = frozenset({"claude-chat", "claude", "codex", "antigravity"})
 
 TOOLS = [
     {"name": "route_prompt",
@@ -25,16 +27,25 @@ TOOLS = [
 
 
 def read_skill(entry):
+    raw_path = entry.get("path")
+    if not catalog.known_path(raw_path):
+        return f"(refused to read {raw_path!r}: outside known skill roots)"
     try:
-        text = (Path(entry["path"]) / "SKILL.md").read_text(encoding="utf-8", errors="replace")
+        root = Path(raw_path).resolve(strict=True)
+        skill_md = (root / "SKILL.md").resolve(strict=True)
+        if not skill_md.is_relative_to(root):
+            return f"(refused to read {raw_path}/SKILL.md: symlink escapes skill folder)"
+        text = skill_md.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
-        return f"(could not read {entry['path']}/SKILL.md: {exc})"
+        return f"(could not read {raw_path}/SKILL.md: {exc})"
     return text[:MAX_SKILL_CHARS] + ("\n...[truncated]" if len(text) > MAX_SKILL_CHARS else "")
 
 
 def tool_route_prompt(args):
     prompt = str(args.get("prompt", "")).strip()
     provider = args.get("provider") or "claude-chat"
+    if provider not in VALID_PROVIDERS:
+        return f"Unknown provider {provider!r} (expected one of {', '.join(sorted(VALID_PROVIDERS))}).", True
     if not prompt:
         return "Empty prompt - nothing to route.", True
     d, text, _, error = core.route(prompt, provider)
@@ -52,7 +63,11 @@ def tool_route_prompt(args):
 
 def tool_list_skills(args):
     cat = catalog.load_catalog()
-    limit = int(args.get("limit") or 20)
+    try:
+        limit = int(args.get("limit") or 20)
+    except (TypeError, ValueError):
+        limit = 20
+    limit = max(1, min(limit, MAX_SKILL_LIMIT))
     q = str(args.get("query") or "").strip()
     items = [s for _, s in catalog.prefilter(q, cat, limit, min_score=0.5)] if q else cat[:limit]
     if not items:

@@ -133,18 +133,31 @@ def claude_rc_args(claude, name, start_session=False):
 _PLAIN_ARG = re.compile(r"^[\w./:=-]+$")
 
 
+def _cmd_escape(value):
+    """Sanitizes a value for a double-quoted slot in a Windows .cmd file (no line breaks or quotes, `%` doubled)."""
+    return _one_line(value).replace("\x00", "").replace('"', "").replace("%", "%%")
+
+
 def _cmd_args(args):
-    """Arguments for a .cmd line: anything but a plain word is quoted (a name may contain spaces)."""
-    return " ".join(a if _PLAIN_ARG.match(a) else '"' + a.replace('"', "") + '"' for a in args)
+    """Arguments for a .cmd line: plain words stay bare, everything else is quoted with batch `%` escaped."""
+    out = []
+    for a in args:
+        s = _cmd_escape(a)
+        out.append(s if _PLAIN_ARG.match(s) else f'"{s}"')
+    return " ".join(out)
 
 
 def _ps(script):
     return P.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], timeout=60)
 
 
+def _psq(value):
+    return "'" + str(value).replace("'", "''") + "'"
+
+
 def _task(name):
     """-TaskPath/-TaskName of one of our scheduled tasks (in TASK_FOLDER)."""
-    return f"-TaskPath '{TASK_FOLDER}' -TaskName \"{name}\""
+    return f"-TaskPath {_psq(TASK_FOLDER)} -TaskName {_psq(name)}"
 
 
 def _unregister(name):
@@ -171,7 +184,7 @@ def _run_once(script, wait_s=30):
     result.unlink(missing_ok=True)
     literal = str(result).replace("'", "''")
     exe, args = _hidden_ps(f"& {{ {script} }} | Select-Object -Last 1 | Set-Content -LiteralPath '{literal}'")
-    _ps(f'$a = New-ScheduledTaskAction -Execute "{exe}" -Argument "{args}"; '
+    _ps(f'$a = New-ScheduledTaskAction -Execute {_psq(exe)} -Argument {_psq(args)}; '
         f'Register-ScheduledTask {_task(TASK_ONCE)} -Action $a -RunLevel Limited -Force | Out-Null; '
         f'Start-ScheduledTask {_task(TASK_ONCE)}')
     for _ in range(int(wait_s * 2)):
@@ -183,10 +196,6 @@ def _run_once(script, wait_s=30):
     _unregister(TASK_ONCE)
     result.unlink(missing_ok=True)
     return out
-
-
-def _psq(value):
-    return "'" + str(value).replace("'", "''") + "'"
 
 
 # agy registers a console program under HKCU\...\Run, which opened a terminal window at every logon.
@@ -279,19 +288,21 @@ def _script_tail(script):
 def _win_loop(task, script_name, workdir, command, tail):
     """Keeps `command` running from logon in a restart loop; `tail` is how its server's command line ends. The previous
     loop is stopped first: the scheduler ignores Start while it still runs."""
+    wd = str(workdir)
+    if any(ch in wd for ch in ('"', "\r", "\n", "\x00")):
+        raise ValueError(f"unsafe working directory: {wd!r}")
     script = BIN / script_name
-    P.atomic_write(script, f'@echo off\ncd /d "{workdir}"\n' + _loop_body(command), newline="\r\n")
+    P.atomic_write(script, f'@echo off\ncd /d "{wd.replace("%", "%%")}"\n' + _loop_body(command), newline="\r\n")
     _ps(f'Stop-ScheduledTask {_task(task)} -ErrorAction SilentlyContinue; ' + _stop_loop(script_name, tail))
-    return _win_task(task, _conhost(), f'--headless cmd.exe /c "{script}"', str(workdir))
+    return _win_task(task, _conhost(), f'--headless cmd.exe /c "{script}"', wd)
 
 
 def _win_task(name, execute, argument, workdir, repeat_min=None):
-    argument = argument.replace("'", "''")  # inside a single-quoted PowerShell string
     repeat = (f'$t.Repetition = (New-ScheduledTaskTrigger -Once -At (Get-Date) '
               f'-RepetitionInterval (New-TimeSpan -Minutes {repeat_min})).Repetition; ') if repeat_min else ""
     description = _psq(TASK_DESCRIPTIONS.get(name, "trirouter remote access"))
     return _ps(
-        f'$a = New-ScheduledTaskAction -Execute "{execute}" -Argument \'{argument}\' -WorkingDirectory "{workdir}"; '
+        f'$a = New-ScheduledTaskAction -Execute {_psq(execute)} -Argument {_psq(argument)} -WorkingDirectory {_psq(workdir)}; '
         '$t = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\\$env:USERNAME"; ' + repeat +
         '$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero); '
         f'Register-ScheduledTask {_task(name)} -Description {description} -Action $a -Trigger $t -Settings $s '
@@ -388,7 +399,8 @@ def _setup_systemd(name, claude, workdir, args, key):
 def _setup_claude(name, claude, workdir, args, key=""):
     """One Claude Remote Control server; `key` names a folder's own server ("" is the single one)."""
     if P.IS_WINDOWS:
-        code, out = _win_loop(_folder_task(key), _folder_script(key), workdir, f'"{claude}" {_cmd_args(args)}',
+        cmd_exe = _cmd_escape(claude)
+        code, out = _win_loop(_folder_task(key), _folder_script(key), workdir, f'"{cmd_exe}" {_cmd_args(args)}',
                               _cmd_args(args))
     elif P.IS_MAC:
         code, out = _setup_launchd(name, claude, workdir, args, key)
@@ -482,7 +494,7 @@ def _remote_codex(workdir):
         # `remote-control start` cannot detach here (every process runs in a Job Object without breakaway): a scheduled
         # task runs the app server. One connection per computer: while the ChatGPT app holds it, this one retries.
         code, out = _win_loop(TASK_CODEX, "codex-remote.cmd", workdir,
-                              f'call "{codex}" app-server --remote-control --listen off',
+                              f'call "{_cmd_escape(codex)}" app-server --remote-control --listen off',
                               "app-server --remote-control --listen off")
         done = ("remote app server runs hidden from logon; pair once: ChatGPT app > Settings > "
                 "Connections > Control this PC, or `codex remote-control pair`")
@@ -494,6 +506,7 @@ def _remote_codex(workdir):
 
 def setup(name, providers, apply=True, workdir=None, start_session=None):
     """[(tool, ok, message)]. `workdir` must be a folder Claude Code trusts. start_session None: the saved choice."""
+    name = _one_line(name).replace("\x00", "").strip()
     workdir = workdir or P.HOME
     if not apply:
         return [(p, True, f"would set up remote access as \"{name}\"") for p in providers]

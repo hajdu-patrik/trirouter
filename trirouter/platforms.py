@@ -3,6 +3,7 @@ which need no admin rights or Developer Mode."""
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -73,8 +74,13 @@ def is_link(p):
         return False
 
 
+_CMD_META_RE = re.compile(r'[&|<>^%"\r\n]')  # cmd.exe metacharacters that mklink /J through cmd /c would interpret
+
+
 def link_dir(link, target):
     link, target = Path(link), Path(target)
+    if IS_WINDOWS and (_CMD_META_RE.search(str(link)) or _CMD_META_RE.search(str(target))):
+        raise OSError(f"refusing unsafe junction path: {link} -> {target}")
     link.parent.mkdir(parents=True, exist_ok=True)
     if IS_WINDOWS:
         r = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, text=True)
@@ -233,6 +239,18 @@ def read_config(path=None):
     return read_json(path or state_dir() / "config.json", {}, encoding="utf-8-sig", kind=dict)
 
 
+def _replace_with_retry(tmp, path):
+    """os.replace with brief retries on Windows, where concurrent replacements of one target raise PermissionError."""
+    for attempt in range(6 if IS_WINDOWS else 1):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if not IS_WINDOWS or attempt == 5:
+                raise
+            time.sleep(0.005 * (attempt + 1))
+
+
 def atomic_write(path, text, mode=None, newline=None, encoding="utf-8"):
     """Writes `text` (str or bytes) through a temporary file in the same folder and os.replace, so an interrupt never
     leaves a half-written file. `mode` is applied before the swap; a symlink target is written through."""
@@ -240,9 +258,9 @@ def atomic_write(path, text, mode=None, newline=None, encoding="utf-8"):
     if path.is_symlink():
         path = Path(os.path.realpath(path))
     ensure_dir(path.parent)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     try:
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0),
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0),
                      0o600 if mode is None else mode)
         raw = isinstance(text, bytes)
         with os.fdopen(fd, "wb" if raw else "w", **({} if raw else {"encoding": encoding, "newline": newline})) as f:
@@ -256,7 +274,7 @@ def atomic_write(path, text, mode=None, newline=None, encoding="utf-8"):
             os.chmod(tmp, mode)  # os.open's mode is subject to the umask
         elif mode is None:
             _copy_mode(path, tmp)
-        os.replace(tmp, path)
+        _replace_with_retry(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -270,7 +288,8 @@ def write_backed_up(path, text, newline=None):
     path = Path(path)
     bak = path.with_name(path.name + ".bak")
     if path.exists() and not bak.exists():
-        atomic_write(bak, path.read_bytes())
+        src_mode = (path.stat().st_mode & 0o7777) if not IS_WINDOWS else None
+        atomic_write(bak, path.read_bytes(), mode=src_mode)
     atomic_write(path, text, newline=newline)
 
 
@@ -358,15 +377,33 @@ def _keep_newer_half(f, max_bytes):
     f.write(tail[tail.find(b"\n") + 1:])  # O_APPEND: lands at the new end, offset 0
 
 
+_UMASK = None
+_UMASK_LOCK = threading.Lock()
+
+
+def _process_umask():
+    """Current process umask without racing parallel threads: reads /proc/self/status on Linux, else caches once."""
+    try:
+        for line in Path("/proc/self/status").read_text(encoding="ascii").splitlines():
+            if line.startswith("Umask:"):
+                return int(line.split(":", 1)[1].strip(), 8)
+    except (OSError, ValueError):
+        pass
+    global _UMASK
+    with _UMASK_LOCK:
+        if _UMASK is None:
+            _UMASK = os.umask(0o022)
+            os.umask(_UMASK)
+        return _UMASK
+
+
 def _copy_mode(path, tmp):
     """A file that is rewritten keeps its permissions; a new one gets the usual 0o666 & ~umask."""
     try:
         if path.exists():
             os.chmod(tmp, path.stat().st_mode & 0o7777)
         elif not IS_WINDOWS:
-            umask = os.umask(0)
-            os.umask(umask)
-            os.chmod(tmp, 0o666 & ~umask)
+            os.chmod(tmp, 0o666 & ~_process_umask())
     except OSError:
         pass
 

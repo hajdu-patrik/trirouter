@@ -92,11 +92,11 @@ def ensure_link(link, target, label):
 
 
 def hub_skills():
-    return sorted(p for p in HUB.iterdir() if catalog.is_skill_dir(p)) if HUB.is_dir() else []
+    return sorted(p for p in HUB.iterdir() if catalog.safe_dir_name(p.name) and catalog.is_skill_dir(p)) if HUB.is_dir() else []
 
 
 def repo_skills():
-    return sorted(p for p in REPO_SKILLS.iterdir() if catalog.is_skill_dir(p))
+    return sorted(p for p in REPO_SKILLS.iterdir() if catalog.safe_dir_name(p.name) and catalog.is_skill_dir(p))
 
 
 # Real skill folders here are moved into the hub and replaced by a link. App-managed folders stay put.
@@ -113,6 +113,8 @@ def migrate_plan():
             continue
         if not catalog.is_skill_dir(d):
             skipped.append(f"{d.name}: no SKILL.md")
+        elif not catalog.safe_dir_name(d.name):
+            skipped.append(f"{d.name}: unsafe folder name")
         elif (HUB / d.name).exists():
             skipped.append(f"{d.name}: already exists in the hub - resolve manually")
         else:

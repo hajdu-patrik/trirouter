@@ -212,7 +212,10 @@ _OBJ = (r"(file|fajl|folder|mappa|director|konyvtar|branch|repo|database|adatbaz
 DESTRUCTIVE_RE = re.compile(
     r"(\btorol\w*|\btorl\w*|\bdelete\w*|\berase\w*|\bwipe\w*|\bpurge\w*|\bdestroy\w*"
     r"|\b(remove|eltavolit\w*|tavolits\w*\s+el|uninstall\w*)\b[^.?!\n]{0,40}" + _OBJ +
-    r"|\brm\s+-\w*[rf]|\brmdir\b|\bdel\s+/[sq]|drop\s+(table|database|schema)|truncate\s+(table\s+)?\w+"
+    r"|\brm\s+-\w*[rf]|\brmdir\b|\brd\s+/s\b|\bdel\s+/[sqf]|\bremove-item\b|\bclear-content\b|\bformat-volume\b"
+    r"|\bshred\b|\bmkfs\b|\bdd\s+if=[^\n]{1,80}\bof=/dev/"
+    r"|\bterraform\s+destroy\b|\bkubectl\s+delete\b|\baws\s+s3\s+rm\b|\bgh\s+repo\s+delete\b"
+    r"|drop\s+(table|database|schema)|truncate\s+(table\s+)?\w+"
     r"|git\s+(reset\s+--hard|clean\s+-\w*f|push\s+\S*\s*(-f\b|--force))|force[- ]?push|force-?szal"
     r"|\bfelulir\w*|\bird\s+felul\b|\boverwrite\w*"
     r"|\bforma(t|z)\w*\s+(meg\s+)?(a\s+|az\s+|the\s+)?(\w:\s*)?(lemez|disk|meghajto|drive|partition|particio)"
@@ -395,8 +398,23 @@ def local_skill_answer(candidates):
     return None
 
 
+_JSON_CACHE = {}  # path -> ((mtime_ns, size), parsed); avoids re-reading static config on every route()
+
+
 def load_json(name, default):
-    return platforms.read_json(CFG_DIR / name, default)
+    path = CFG_DIR / name
+    try:
+        st = path.stat()
+    except OSError:
+        return default
+    stamp = (st.st_mtime_ns, st.st_size)
+    cached = _JSON_CACHE.get(str(path))
+    if cached and cached[0] == stamp:
+        return cached[1]
+    data = platforms.read_json(path, default)
+    if data is not default:
+        _JSON_CACHE[str(path)] = (stamp, data)
+    return data
 
 
 def user_config():
@@ -692,7 +710,7 @@ def ask_jev(prompt, questions):
     _, url, key, model = endpoint
     import urllib.parse
     parts = urllib.parse.urlsplit(url)
-    if parts.scheme != "https" and parts.hostname not in LOOPBACK:
+    if parts.scheme != "https" and not (parts.scheme == "http" and parts.hostname in LOOPBACK):
         raise RuntimeError("the JEV endpoint must use https")
     body = json.dumps({"state": secret.redact(prompt)[:MAX_STATE_CHARS], "model": model,
                        "questions": questions}).encode("utf-8")
@@ -948,8 +966,8 @@ def _jev_recovered():
         BREAKER.put(STATE_DIR, "jev", None)
 
 
-def _mock_answers(prompt, candidates, effort):
-    answers = local_answers(prompt)
+def _mock_answers(prompt, candidates, effort, base=None):
+    answers = dict(base) if base is not None else local_answers(prompt)
     answers["_backend"] = "local"
     picked = local_skill_answer(candidates)
     if picked:
@@ -1331,6 +1349,17 @@ def foreign_project_note(prompt, cwd):
     return None
 
 
+def _route_answers(own, pasted, candidates, effort, models, fast, backend, pre_local):
+    """(answers, error): uses the precomputed local answers on a fast path, else calls classify() with local fallback."""
+    if fast and pre_local is not None:
+        return _mock_answers(own, candidates, effort, base=pre_local), None
+    try:
+        return classify(own, candidates, backend="local" if fast else backend, effort=effort, models=models,
+                        pasted=pasted[:JEV_PASTED_CHARS]), None
+    except Exception as exc:  # any JEV failure falls back to the local classifier
+        return _mock_answers(own, candidates, effort, base=pre_local), f"{type(exc).__name__}: {exc}"[:200]
+
+
 def route(prompt, provider, backend=None, session_model=None, previous=None):
     """-> (decision, rendered_text, destructive_hit, error). session_model: the model the session runs (a tier can then
     say "stay in-session"); previous: its last decision, re-used when the prompt only continues it."""
@@ -1362,18 +1391,13 @@ def route(prompt, provider, backend=None, session_model=None, previous=None):
     # model): a fresh subagent would know nothing, so it is answered inline.
     inline_reason = ("a follow-up needs this session's context: answer inline" if continuation
                      else "a question about this session: answer inline" if is_meta_question(prompt) else None)
-    fast = "needs-context" if inline_reason else _fast_path_reason(own, pasted, candidates, routes, backend)
+    fast, pre_local, pre_distilled = (("needs-context", None, None) if inline_reason
+                                      else _fast_path(own, pasted, candidates, routes, backend, provider))
     if fast in ("short", "needs-context"):
         candidates, by_name = [], {}  # a one-liner or a follow-up needs no skill: keep the injected text minimal
-    error = None
-    try:
-        answers = classify(own, candidates, backend="local" if fast else backend, effort=effort, models=models,
-                           pasted=pasted[:JEV_PASTED_CHARS])
-    except Exception as exc:  # any JEV failure falls back to the local classifier
-        error = f"{type(exc).__name__}: {exc}"[:200]
-        answers = classify(own, candidates, backend="local", effort=effort, models=models)
+    answers, error = _route_answers(own, pasted, candidates, effort, models, fast, backend, pre_local)
     if fast == "distilled":
-        _apply_distilled(answers, own, effort)
+        _apply_distilled(answers, own, effort, pred=pre_distilled)
     d = decide(answers, routes, by_name, prompt=own)
     if inline_reason:
         force_inline(d, inline_reason)
@@ -1430,10 +1454,10 @@ def _needs_jev(own, a, candidates):
             or a["long_context"]["noul"] >= LONG_CTX_T)
 
 
-def _apply_distilled(answers, own, effort):
+def _apply_distilled(answers, own, effort, pred=None):
     """Fast path 'distilled': the model's task and difficulty replace the keyword classifier's. Its confidence is
     that of the tier the pair routes to, which is what was calibrated against JEV."""
-    p = _distilled_prediction(own)
+    p = _distilled_prediction(own) if pred is None else pred
     if p is None:
         return
     answers["task"] = {"choice": p["task"], "confidence": max(p["task_p"], p["conf"])}
@@ -1444,23 +1468,25 @@ def _apply_distilled(answers, own, effort):
         answers["effort"] = {"choice": choice, "confidence": 0.5}
 
 
-def _fast_path_reason(own, pasted, candidates, routes, backend):
-    """Why the network call can be skipped, or None. A trivially short plain line, or a prompt the local classifier
-    is sure about (a clear task, nothing hard, no skill in play), is decided locally: JEV adds seconds, not insight."""
+def _fast_path(own, pasted, candidates, routes, backend, provider="claude"):
+    """(reason, local_answers, distilled_pred): skips the JEV network call on clear local or distilled decisions
+    without computing either classifier twice. Distilled calibration is Claude-specific."""
     if pasted or backend or BACKEND != "auto" or not use_jev(None):  # an explicit backend is never second-guessed
-        return None
+        return None, None, None
     a = local_answers(own)
     local_enough = not _needs_jev(own, a, candidates)
-    if local_enough and _distilled_prediction(own) is not None:
-        return "distilled"
+    if local_enough and base_provider(provider) == "claude":
+        pred = _distilled_prediction(own)
+        if pred is not None:
+            return "distilled", a, pred
     if not _same_tier_at_low_levels(a["task"]["choice"], routes):
-        return None  # the local trivial/moderate guess is a coin flip and the tier depends on it: that is JEV's
+        return None, a, None  # the local trivial/moderate guess is a coin flip and the tier depends on it: that is JEV's
     cc = routes.get("cost_cap") or {}
     if cc and is_short_chat(own, int(cc.get("short_chat_chars", 40))) and a["task"]["confidence"] >= MIN_CONF:
-        return "short"  # an unsure local guess would land on the 'uncertain' default: JEV does better there
+        return "short", a, None  # an unsure local guess would land on the 'uncertain' default: JEV does better there
     if local_enough and a["task"]["confidence"] >= LOCAL_CONFIDENT and a["difficulty"]["score"] <= 1:
-        return "local-confident"
-    return None
+        return "local-confident", a, None
+    return None, a, None
 
 
 def override_for(text, targets):

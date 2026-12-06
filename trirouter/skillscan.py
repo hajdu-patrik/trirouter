@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from . import platforms as P
+from . import catalog, platforms as P
 from .cliparse import MAX_INT
 
 STATE = P.STATE
@@ -170,6 +170,8 @@ def configured_days(cfg=None, default=DEFAULT_DAYS):
 
 
 def _quarantine_dest(name):
+    if not catalog.safe_dir_name(name):
+        raise OSError(f"refusing unsafe quarantine name: {name!r}")
     dest = QUARANTINE / name
     return dest if not dest.exists() else QUARANTINE / f"{name}@{time.strftime('%Y%m%d-%H%M%S')}"
 
@@ -330,7 +332,14 @@ def restore(names, hub, act):
             problems.append(f"{name}: not in quarantine")
             continue
         src, skill = copies[-1]["entry"], copies[-1]["name"]
-        dest = Path(hub) / skill
+        if not inside_quarantine(src) or not catalog.safe_dir_name(skill):
+            problems.append(f"{name}: refusing unsafe quarantine entry {skill!r}")
+            continue
+        hub_root = Path(hub)
+        dest = hub_root / skill
+        if dest.parent.resolve() != hub_root.resolve():
+            problems.append(f"{name}: refusing restore outside {hub_root}")
+            continue
         if dest.exists():
             problems.append(f"{name}: {dest} already exists - remove or rename it first")
             continue

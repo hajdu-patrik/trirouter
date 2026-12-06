@@ -21,12 +21,16 @@ HOST = "127.0.0.1"  # never another interface: the hooks carry prompts
 DEFAULT_PORT = 47621
 IDLE_EXIT_S = 7 * 24 * 3600  # Remote Control sessions live for days; SessionStart restarts it anyway
 MAX_BODY = 2 * 1024 * 1024
+MAX_TRAILERS = 32        # chunked transfer trailer lines: a rogue client must not pin a worker thread forever
+MAX_CONCURRENT = 32      # cap active request threads against local slowloris / connection floods
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
 TOKEN_HEADER = "X-Trirouter-Token"
 PROVIDERS = P.PROVIDER_NAMES
 EVENT_RE = re.compile(r"^[A-Za-z]{1,64}$")
 HEALTH_TIMEOUT_S = 0.2   # the SessionStart hook's check: a local answer takes a few milliseconds
 LOG_MAX = 512 * 1024     # daemon.log is cut to its newer half beyond this
 RELOAD_WAIT_S = 30.0     # a reload waits this long for the running requests; a stuck one must not freeze the daemon
+RELOAD_CHECK_S = 0.5     # avoid stat()ing every package file on back-to-back hook calls
 
 
 def state_file():
@@ -81,18 +85,24 @@ class HookRunner:
     so one request never sees half-purged modules; requests run in parallel otherwise."""
 
     def __init__(self, keepalive=True):
-        self.reloader = HotReloader("trirouter", P.PKG, "hooks", keep=("hotreload", "daemon"))
+        self.reloader = HotReloader("trirouter", P.PKG, "hooks", keep=("hotreload", "daemon"),
+                                    min_interval_s=RELOAD_CHECK_S)
         self.keepalive = keepalive
         self.cond = threading.Condition()
         self.active = 0
 
     def _acquire(self):
         with self.cond:
+            deadline = None
             while self.reloader.stale():
-                if self.active and self.cond.wait(RELOAD_WAIT_S):
-                    continue
                 if self.active:
-                    log(f"reloading with {self.active} request(s) still running after {RELOAD_WAIT_S:.0f} s")
+                    if deadline is None:
+                        deadline = time.monotonic() + RELOAD_WAIT_S
+                    remaining = deadline - time.monotonic()
+                    if remaining > 0 and self.cond.wait(remaining):
+                        continue
+                    if self.active:
+                        log(f"reloading with {self.active} request(s) still running after {RELOAD_WAIT_S:.0f} s")
                 hooks = self.reloader.current()  # raises only when the very first load fails
                 if self.reloader.warning:
                     log(self.reloader.warning[:300])
@@ -145,7 +155,24 @@ class Server(ThreadingHTTPServer):
         self.runner = runner or HookRunner()
         self.idle_s = idle_s
         self.last_request = time.monotonic()
+        self._slots = threading.BoundedSemaphore(MAX_CONCURRENT)
         super().__init__((HOST, port), Handler)
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
     def server_bind(self):
         if P.IS_WINDOWS and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
@@ -201,30 +228,46 @@ class Handler(BaseHTTPRequestHandler):
         given = (self.headers.get(TOKEN_HEADER) or "").encode("utf-8")
         return hmac.compare_digest(given, self.server.token)
 
+    def _read_chunked(self):
+        chunks, total = [], 0
+        while True:
+            size = int(self.rfile.readline(1024).split(b";")[0].strip() or b"0", 16)
+            if size < 0:
+                raise ValueError("negative chunk size")
+            if size == 0:
+                for _ in range(MAX_TRAILERS):
+                    if self.rfile.readline(4096) in (b"\r\n", b"\n", b""):
+                        return b"".join(chunks)
+                raise ValueError("too many chunked trailers")
+            total += size
+            if total > MAX_BODY:
+                return None
+            chunks.append(self.rfile.read(size))
+            self.rfile.readline(1024)
+
     def _read_body(self):
         """The request body, or None when it is larger than MAX_BODY."""
         if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
-            chunks, total = [], 0
-            while True:
-                size = int(self.rfile.readline(1024).split(b";")[0].strip() or b"0", 16)
-                if size < 0:
-                    raise ValueError("negative chunk size")
-                if size == 0:
-                    while self.rfile.readline(65536) not in (b"\r\n", b"\n", b""):
-                        pass  # trailers
-                    return b"".join(chunks)
-                total += size
-                if total > MAX_BODY:
-                    return None
-                chunks.append(self.rfile.read(size))
-                self.rfile.readline(1024)
-        length = max(0, int(self.headers.get("Content-Length") or 0))
+            return self._read_chunked()
+        raw_len = self.headers.get("Content-Length")
+        length = int(raw_len) if raw_len is not None else 0
+        if length < 0:
+            raise ValueError("negative Content-Length")
         if length > MAX_BODY:
             return None
         return self.rfile.read(length) if length else b""
 
+    def _loopback_host(self):
+        host = (self.headers.get("Host") or "").strip().lower()
+        if not host:
+            return True
+        name = host.rsplit(":", 1)[0] if not host.startswith("[") else host.split("]", 1)[0] + "]"
+        return name in LOOPBACK_HOSTS
+
     def do_GET(self):
         self.server.last_request = time.monotonic()
+        if not self._loopback_host():
+            return self._reject(403)
         if self.path.split("?", 1)[0] != "/health":
             return self._reject(404)
         body = json.dumps({"ok": True, "service": "trirouter", "pid": os.getpid(), "port": self.server.server_port,
@@ -377,7 +420,9 @@ def stop(wait=3.0):
             return True
         time.sleep(0.1)
     pid = info.get("pid")
-    if isinstance(pid, int) and pid > 0 and pid != os.getpid():
+    recorded = read_state().get("pid")
+    # Only signal a PID we ourselves recorded in state/daemon.json: a spoofed /health must never kill another process.
+    if isinstance(pid, int) and pid > 0 and pid != os.getpid() and pid == recorded:
         try:
             os.kill(pid, signal.SIGTERM)  # Windows: TerminateProcess
         except OSError:
