@@ -6,6 +6,7 @@ change, what changed rather than how; dates are ISO 8601.
 ## [Unreleased]
 
 ### Added
+- A project page at trirouter.vercel.app with examples, an install guide and a machine-readable llms.txt.
 - `trirouter` and `setup` open with a banner and a status line on a real terminal; pipes and scripts stay plain.
 - New Claude Code sessions show a one-line welcome that stays out of the model's context (`ROUTER_WELCOME=0` turns it off).
 - Tab completion in cmd.exe: when Clink starts with cmd.exe, `setup` installs a Clink script next to the other shells'.

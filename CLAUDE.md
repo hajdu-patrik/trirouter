@@ -19,7 +19,8 @@ state belongs in `~/.trirouter/`, never in the repo. Module notes and traps: `tr
 - Python 3.10+, standard library only. Windows, macOS and Linux: paths, links, processes and executables go through
   `trirouter/platforms.py`.
 - Code in `trirouter/`, data in `trirouter/config/`, worker templates in `trirouter/templates/agents/`, bundled skills
-  in `trirouter/skills/`. One CLI: `trirouter <command>` = `python install.py <command>` = `python -m trirouter
+  in `trirouter/skills/`, the project page (static, deployed by Vercel from `docs/`) in `docs/index.html` and
+  `docs/assets/`. One CLI: `trirouter <command>` = `python install.py <command>` = `python -m trirouter
   <command>`. Commands, flags and help texts are data in `trirouter/manual.py`; after editing it run
   `python -m trirouter sync` (regenerates docs/cli.md, completion, agents, the skill catalog).
 - Hooks never block or crash the host tool: catch everything, always exit 0.

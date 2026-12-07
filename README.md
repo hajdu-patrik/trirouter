@@ -5,6 +5,8 @@
 ![Platforms](https://img.shields.io/badge/Platforms-Windows_%7C_macOS_%7C_Linux-555555?style=flat)
 ![License](https://img.shields.io/badge/License-MIT-yellow?style=flat)
 
+**Project page: [trirouter.vercel.app](https://trirouter.vercel.app/)** · machine-readable summary: [llms.txt](https://trirouter.vercel.app/llms.txt)
+
 **trirouter** runs before every prompt you send to Claude Code, OpenAI Codex or Google Antigravity –
 in every project, in the desktop apps and in remote sessions – and decides for that single request:
 

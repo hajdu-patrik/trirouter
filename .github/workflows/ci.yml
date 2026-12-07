@@ -12,6 +12,12 @@ on:
       - tests/CLAUDE.md
       - docs/remote-access.md
       - docs/speech-to-text.md
+      - docs/index.html
+      - docs/assets/**
+      - docs/llms.txt
+      - docs/robots.txt
+      - docs/sitemap.xml
+      - docs/vercel.json
   pull_request:
     paths-ignore: *prose
   workflow_dispatch:

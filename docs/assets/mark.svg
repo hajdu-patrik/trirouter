@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="trirouter">
+  <defs>
+    <linearGradient id="tile" x1="6" y1="2" x2="58" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1a978a"/>
+      <stop offset="1" stop-color="#0a4a46"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#tile)"/>
+  <g fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M17 32h10"/>
+    <path d="M27 32c6 0 8-12 15-12h3"/>
+    <path d="M27 32h18"/>
+    <path d="M27 32c6 0 8 12 15 12h3"/>
+  </g>
+  <circle cx="16" cy="32" r="5.5" fill="#fff"/>
+  <g fill="#fff">
+    <circle cx="47.5" cy="20" r="3.6"/>
+    <circle cx="47.5" cy="32" r="3.6"/>
+    <circle cx="47.5" cy="44" r="3.6"/>
+  </g>
+</svg>

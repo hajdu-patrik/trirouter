@@ -267,14 +267,15 @@ def test_markdown_has_contents_and_a_section_per_command():
 
 
 def test_every_command_in_docs_exists():
-    """No doc mentions a trirouter command or flag that does not exist."""
+    """No doc or project-page file mentions a trirouter command or flag that does not exist."""
     import re
     known_flags = {f.long for c in manual.COMMANDS.values() for f in manual.all_flags(c)} | {t[0] for t in manual.TOP_FLAGS}
-    for path in [ROOT / "README.md", ROOT / "CLAUDE.md", *(ROOT / "docs").glob("*.md")]:
+    site = [ROOT / "docs" / "index.html", ROOT / "docs" / "llms.txt"]
+    for path in [ROOT / "README.md", ROOT / "CLAUDE.md", *(ROOT / "docs").glob("*.md"), *site]:
         text = path.read_text(encoding="utf-8")
-        for m in re.finditer(r"(?:`|^\s*(?:\$ )?)(?:trirouter|python install\.py|python -m trirouter) ([a-z]+)", text, re.M):
+        for m in re.finditer(r"(?:`|<code>|^\s*(?:\$ )?)(?:trirouter|python install\.py|python -m trirouter) ([a-z]+)", text, re.M):
             assert m.group(1) in manual.COMMANDS, (path.name, m.group(0))
-        for flag in re.findall(r"`(?:trirouter|python install\.py)[^`\n]*?(--[a-z-]+)", text):
+        for flag in re.findall(r"(?:`|<code>)(?:trirouter|python install\.py)[^`<\n]*?(--[a-z-]+)", text):
             assert flag in known_flags, (path.name, flag)
 
 

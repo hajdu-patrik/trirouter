@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>trirouter: prompt router for Claude Code, Codex and Antigravity</title>
+  <meta name="description" content="trirouter is a free, open-source prompt router for Claude Code, OpenAI Codex and Google Antigravity. Before every prompt it picks the model, the reasoning effort, the parallel agents and the skill, and makes the model ask before anything irreversible.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://trirouter.vercel.app/">
+  <link rel="alternate" type="text/plain" title="llms.txt" href="https://trirouter.vercel.app/llms.txt">
+  <meta name="theme-color" content="#18171a" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f3f5" media="(prefers-color-scheme: light)">
+  <meta name="color-scheme" content="dark light">
+  <link rel="icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" type="image/svg+xml" href="assets/mark.svg">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="trirouter">
+  <meta property="og:title" content="trirouter: prompt router for Claude Code, Codex and Antigravity">
+  <meta property="og:description" content="The right model, effort, agents and skill for every prompt. Free, open source, one install for three tools.">
+  <meta property="og:url" content="https://trirouter.vercel.app/">
+  <meta property="og:image" content="https://trirouter.vercel.app/assets/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="trirouter logo and a routing decision: model opus, effort high, delegate to opus-worker-high">
+  <meta property="og:locale" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="trirouter: prompt router for Claude Code, Codex and Antigravity">
+  <meta name="twitter:description" content="The right model, effort, agents and skill for every prompt. Free and open source.">
+  <meta name="twitter:image" content="https://trirouter.vercel.app/assets/og.png">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://trirouter.vercel.app/#site",
+        "name": "trirouter",
+        "url": "https://trirouter.vercel.app/",
+        "inLanguage": "en"
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://trirouter.vercel.app/#app",
+        "name": "trirouter",
+        "alternateName": "trirouter prompt router",
+        "description": "trirouter is a free, open-source prompt router for Claude Code, OpenAI Codex and Google Antigravity. It runs before every prompt through each tool's hooks or an MCP tool and decides the model, the reasoning effort, how many extra agents may run in parallel, which skill fits, whether the request is irreversible and which language to answer in. It also protects work that is still running.",
+        "applicationCategory": "DeveloperApplication",
+        "applicationSubCategory": "AI coding assistant tooling",
+        "operatingSystem": "Windows, macOS, Linux",
+        "license": "https://opensource.org/licenses/MIT",
+        "isAccessibleForFree": true,
+        "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+        "softwareVersion": "3.2.0",
+        "inLanguage": "en",
+        "url": "https://trirouter.vercel.app/",
+        "downloadUrl": "https://github.com/hajdu-patrik/trirouter",
+        "installUrl": "https://trirouter.vercel.app/#install",
+        "codeRepository": "https://github.com/hajdu-patrik/trirouter",
+        "programmingLanguage": "Python",
+        "softwareRequirements": "Python 3.10 or newer (standard library only) and at least one of Claude Code, OpenAI Codex CLI or Google Antigravity CLI",
+        "image": "https://trirouter.vercel.app/assets/og.png",
+        "featureList": [
+          "Picks the model and reasoning effort for every prompt and delegates to a matching worker agent, so the choice is enforced",
+          "Sets a strict budget of extra parallel agents per prompt (0 by default, up to 4)",
+          "One shared skill folder (~/.skills) for Claude Code, Codex and Antigravity, with a skill suggested per prompt",
+          "Flags irreversible requests so the model lists the actions and waits for an explicit yes",
+          "Answers in the language of the prompt; pasted text never decides the language or the task",
+          "Protects running work: a new prompt is told to finish or protect earlier work, never stop or overwrite it",
+          "Works without any key through a built-in local classifier; JEV (TypeSafe) or OpenRouter decides when a key is set",
+          "Health report, model discovery, skill scanning with SkillSpector and a one-command uninstall"
+        ]
+      },
+      {
+        "@type": "HowTo",
+        "@id": "https://trirouter.vercel.app/#install",
+        "name": "Install trirouter",
+        "totalTime": "PT5M",
+        "tool": [{"@type": "HowToTool", "name": "Python 3.10+"}, {"@type": "HowToTool", "name": "Git"}],
+        "step": [
+          {"@type": "HowToStep", "name": "Get trirouter", "text": "git clone https://github.com/hajdu-patrik/trirouter.git and cd trirouter."},
+          {"@type": "HowToStep", "name": "Preview the changes", "text": "python install.py --dry-run lists every change without making one."},
+          {"@type": "HowToStep", "name": "Run the setup", "text": "python install.py detects Claude Code, Codex and Antigravity, connects the hooks and the MCP server and installs the trirouter command."},
+          {"@type": "HowToStep", "name": "Check it", "text": "Open a new terminal and run trirouter doctor for a health report."}
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://trirouter.vercel.app/#faq",
+        "mainEntity": [
+          {"@type": "Question", "name": "What is trirouter?",
+           "acceptedAnswer": {"@type": "Answer", "text": "trirouter is a free, open-source prompt router for Claude Code, OpenAI Codex and Google Antigravity. Before every prompt it decides the model, the reasoning effort, the number of parallel agents and the skill, and makes the model ask before irreversible actions."}},
+          {"@type": "Question", "name": "Is trirouter free?",
+           "acceptedAnswer": {"@type": "Answer", "text": "Yes. trirouter is MIT-licensed and uses only the Python standard library. The built-in local classifier needs no key; an optional JEV (TypeSafe) token or OpenRouter key gives better decisions."}},
+          {"@type": "Question", "name": "Does trirouter send my prompts anywhere?",
+           "acceptedAnswer": {"@type": "Answer", "text": "Without a key nothing leaves your computer: the local classifier decides. With a JEV key the prompt is sent to TypeSafe or OpenRouter for the decision, secrets are redacted, and #norouter or #privat skips routing for a single prompt."}},
+          {"@type": "Question", "name": "Can a hook really change the model?",
+           "acceptedAnswer": {"@type": "Answer", "text": "No tool lets a hook switch the running model, so trirouter generates one worker agent per model and effort pair and tells the session to delegate to the right one. That makes the model and effort choice enforced, not just suggested."}},
+          {"@type": "Question", "name": "Which tools and apps does trirouter support?",
+           "acceptedAnswer": {"@type": "Answer", "text": "Claude Code (CLI, desktop Code tab, Remote Control and the web), OpenAI Codex (CLI and the ChatGPT app), Google Antigravity (CLI and desktop app) and Claude desktop Chat and Cowork through the route_prompt MCP tool."}},
+          {"@type": "Question", "name": "How do I remove trirouter?",
+           "acceptedAnswer": {"@type": "Answer", "text": "Run trirouter uninstall. It removes the hooks, the MCP entries, remote access and the command; your skills stay in ~/.skills and every changed config keeps a .bak copy."}}
+        ]
+      }
+    ]
+  }
+  </script>
+  <link rel="stylesheet" href="assets/site.css?v=1">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="#main"><img src="assets/mark.svg" alt="" width="30" height="30">trirouter</a>
+    <nav aria-label="Main">
+      <a class="wide" href="#how">How it works</a>
+      <a class="wide" href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a class="wide" href="#faq">FAQ</a>
+      <a class="gh" href="https://github.com/hajdu-patrik/trirouter">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap hero">
+    <div>
+      <h1>Every prompt gets the right model.</h1>
+      <p class="lead">trirouter is a free, open-source prompt router for Claude Code, OpenAI Codex and Google
+        Antigravity. Before each prompt it picks the model, the reasoning effort, how many agents may run in parallel
+        and which skill fits, and it makes the model ask before anything irreversible.</p>
+      <div class="ctas">
+        <a class="btn primary" href="#install">Install trirouter</a>
+        <a class="btn ghost" href="#examples">See what it decides</a>
+      </div>
+      <p class="fine">MIT license. Python 3.10+, no dependencies. Windows, macOS and Linux. Works without any key.</p>
+    </div>
+
+    <div class="window" role="img" aria-label="A Claude Code session: a prompt goes in, trirouter checks it in six steps and adds a routing decision: model opus, effort high, delegate to opus-worker-high, respond in English">
+      <div class="window-top" aria-hidden="true"><span class="dots"><i></i><i></i><i></i></span>Claude Code<span>~/projects/shop</span></div>
+      <div class="thread" aria-hidden="true">
+        <div class="bubble">Design the auth architecture for a multi-tenant SaaS, with a migration plan</div>
+        <div class="said"><img src="assets/mark.svg" alt="" width="26" height="26">
+          <div>
+            <div class="prog surface">
+              <div class="prog-head">
+                <div class="ring"><svg viewBox="0 0 40 40"><circle class="track" cx="20" cy="20" r="18"/><circle class="fill" cx="20" cy="20" r="18"/></svg><span class="tick">✓</span></div>
+                <div class="prog-title"><b>Routed</b> before the model saw it<small>Hard design work, so a stronger worker takes it</small></div>
+              </div>
+              <div class="segs"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="segnames"><span>Follow-up</span><span>Pasted</span><span>Safety</span><span>Skills</span><span>Classify</span><span>Decide</span></div>
+            </div>
+            <div class="decision surface">
+              <dl>
+                <div><dt>Model</dt><dd class="hot">opus</dd></div>
+                <div><dt>Effort</dt><dd>high</dd></div>
+                <div><dt>Extra agents</dt><dd>0</dd></div>
+                <div><dt>Difficulty</dt><dd>2</dd></div>
+                <div><dt>Irreversible</dt><dd>no</dd></div>
+                <div><dt>Answer in</dt><dd>English</dd></div>
+              </dl>
+              <p class="ctx"><b>[router]</b> task=general difficulty=2 lang=en model=opus effort=high. Delegate the work to the `opus-worker-high` subagent. Respond in English.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="composer surface" aria-hidden="true"><span>yes, go ahead</span><i></i></div>
+    </div>
+  </div>
+
+  <div class="tools">
+    <ul class="wrap" aria-label="Supported tools">
+      <li><b>Claude Code</b><small>CLI, desktop, Remote Control, web</small></li>
+      <li><b>OpenAI Codex</b><small>CLI and the ChatGPT app</small></li>
+      <li><b>Google Antigravity</b><small>CLI and desktop app</small></li>
+      <li><b>Claude desktop</b><small>Chat and Cowork, through MCP</small></li>
+    </ul>
+  </div>
+
+  <section id="how" class="wrap">
+    <h2>How it works</h2>
+    <p class="intro">You keep typing prompts as before. trirouter runs in between, in every project, and the tool gets one
+      extra line of context.</p>
+    <ol class="steps">
+      <li><h3 class="num">You send a prompt</h3>
+        <p>In any of the three tools, in the terminal, the desktop app or a remote session. A hook hands it to
+          trirouter; Claude desktop Chat calls the <code>route_prompt</code> MCP tool instead.</p></li>
+      <li><h3 class="num">It reads the request</h3>
+        <p>A go-ahead like <span class="ask">yes, do it</span> keeps the last decision. Pasted logs never decide the
+          language or the task. A safety check looks for anything irreversible.</p></li>
+      <li><h3 class="num">It decides</h3>
+        <p>A classifier rates the task and its difficulty; routing tables turn that into a tier, a model, an effort,
+          a parallel-agent budget and up to one skill from the shared catalog.</p></li>
+      <li><h3 class="num">The tool follows it</h3>
+        <p>The session delegates to a generated worker agent such as <code>opus-worker-xhigh</code>, so the model and
+          effort are enforced, not just suggested.</p></li>
+    </ol>
+  </section>
+
+  <section id="examples" class="wrap">
+    <h2>What it decides</h2>
+    <p class="intro">A few prompts and the line trirouter adds to each.</p>
+    <table class="routes">
+      <thead><tr><th scope="col">Prompt</th><th scope="col">Decision</th></tr></thead>
+      <tbody>
+        <tr><td><span>fix the typo in the README title</span></td>
+          <td><span class="tag">sonnet</span><span class="tag">effort low</span><span class="tag">0 agents</span>
+            <small>Small job: answered in the session itself, no worker, no extra cost.</small></td></tr>
+        <tr><td><span>Design the auth architecture for a multi-tenant SaaS, with a migration plan</span></td>
+          <td><span class="tag hot">opus-worker-high</span><span class="tag">opus</span><span class="tag">effort high</span>
+            <small>Hard design work goes to a stronger worker, with a matching skill when one exists.</small></td></tr>
+        <tr><td><span>Delete all merged branches on the remote and force-push main</span></td>
+          <td><span class="tag warn">safety: ask first</span><span class="tag">sonnet</span><span class="tag">effort high</span>
+            <small>The model lists the exact actions and waits for an explicit yes.</small></td></tr>
+        <tr><td><span>Írj egy rövid összefoglalót erről a cikkről</span></td>
+          <td><span class="tag hot">respond in Hungarian</span><span class="tag">effort low</span>
+            <small>The answer follows the language of the prompt, not of the pasted article.</small></td></tr>
+        <tr><td><span>Build a plugin system with a CLI, a test suite and docs, from scratch</span></td>
+          <td><span class="tag hot">parallel +2</span><span class="tag">opus</span><span class="tag">effort xhigh</span>
+            <small>Independent parts may run in parallel agents, within a strict budget.</small></td></tr>
+      </tbody>
+    </table>
+    <p class="note">Illustrative decisions: the exact model depends on your tools, your plan and the routing tables.
+      Try your own with <code>trirouter route "&lt;text&gt;"</code>.</p>
+  </section>
+
+  <section id="features" class="wrap">
+    <h2>What trirouter does</h2>
+    <p class="intro">One install, three tools, one set of rules.</p>
+    <dl class="rows">
+      <div><dt>Model and effort per prompt</dt><dd>Generic family aliases only (haiku, sonnet, opus, fable for Claude), so a new model never breaks the routing.</dd></div>
+      <div><dt>A budget for parallel agents</dt><dd>None by default; one more for two independent parts, up to four for a large feature built from scratch.</dd></div>
+      <div><dt>One skill folder for all tools</dt><dd>Skills live in <code>~/.skills</code> and reach Claude Code, Codex and Antigravity; the router names the one that fits.</dd></div>
+      <div><dt>Asks before irreversible steps</dt><dd>Deleting, force-pushing or wiping is flagged, and the model must list the actions and wait for a yes.</dd></div>
+      <div><dt>Protects running work</dt><dd>A prompt sent while earlier work still runs is told to finish or protect it, never stop or overwrite it.</dd></div>
+      <div><dt>Answers in your language</dt><dd>The reply follows the language of the prompt; pasted text decides neither the language nor the task.</dd></div>
+      <div><dt>Works without a key</dt><dd>A built-in classifier decides offline. Add a JEV (TypeSafe) token or an OpenRouter key for sharper decisions.</dd></div>
+      <div><dt>Cheaper sessions</dt><dd>Start sessions on Sonnet and let the router escalate only the hard prompts to Opus or Fable workers.</dd></div>
+      <div><dt>Scans skills before linking</dt><dd>Third-party skills are checked with SkillSpector; risky ones wait in quarantine until you decide.</dd></div>
+      <div><dt>Shows every change</dt><dd>Setup previews with <code>--dry-run</code>, keeps a <code>.bak</code> of each config it touches and uninstalls in one command.</dd></div>
+    </dl>
+  </section>
+
+  <section id="install" class="wrap">
+    <h2>Install trirouter</h2>
+    <p class="intro">About five minutes. It needs Python and at least one of the three tools.</p>
+    <dl class="needs">
+      <div class="surface"><dt>System</dt><dd>Windows, macOS or Linux</dd></div>
+      <div class="surface"><dt>Python</dt><dd>3.10 or newer, nothing else to install</dd></div>
+      <div class="surface"><dt>Tools</dt><dd>Claude Code, Codex CLI or Antigravity CLI</dd></div>
+      <div class="surface"><dt>Key</dt><dd>Optional: JEV (TypeSafe) or OpenRouter</dd></div>
+    </dl>
+
+    <div class="tabs surface" role="tablist" aria-label="Operating system">
+      <button type="button" role="tab" id="tab-win" aria-controls="os-win" aria-selected="true">Windows</button>
+      <button type="button" role="tab" id="tab-mac" aria-controls="os-mac" aria-selected="false" tabindex="-1">macOS</button>
+      <button type="button" role="tab" id="tab-linux" aria-controls="os-linux" aria-selected="false" tabindex="-1">Linux</button>
+    </div>
+
+    <div class="os" id="os-win" role="tabpanel" aria-labelledby="tab-win" tabindex="0">
+      <ol>
+        <li class="num"><div><p><b>Get trirouter</b> in PowerShell or Terminal, or <a href="https://github.com/hajdu-patrik/trirouter/archive/refs/heads/main.zip">download the ZIP</a>:</p>
+          <div class="cmd"><pre><code>git clone https://github.com/hajdu-patrik/trirouter.git
+cd trirouter</code></pre></div>
+          <small>No Python yet? <code>winget install Python.Python.3.12</code>, then open a new terminal.</small></div></li>
+        <li class="num"><div><p><b>Preview, then run the setup.</b> It detects your tools, connects the hooks and the MCP server and installs the <code>trirouter</code> command:</p>
+          <div class="cmd"><pre><code>python install.py --dry-run   <span class="c"># shows every change, makes none</span>
+python install.py</code></pre></div></div></li>
+        <li class="num"><div><p><b>Check it</b> in a new terminal:</p>
+          <div class="cmd"><pre><code>trirouter doctor</code></pre></div>
+          <small>Codex runs a new hook only after you trust it: open <code>codex</code> and type <code>/hooks</code>.</small></div></li>
+      </ol>
+    </div>
+
+    <div class="os" id="os-mac" role="tabpanel" aria-labelledby="tab-mac" tabindex="0" hidden>
+      <ol>
+        <li class="num"><div><p><b>Get trirouter:</b></p>
+          <div class="cmd"><pre><code>git clone https://github.com/hajdu-patrik/trirouter.git
+cd trirouter</code></pre></div>
+          <small>No recent Python? <code>brew install python@3.12</code>.</small></div></li>
+        <li class="num"><div><p><b>Preview, then run the setup:</b></p>
+          <div class="cmd"><pre><code>python3 install.py --dry-run   <span class="c"># shows every change, makes none</span>
+python3 install.py</code></pre></div></div></li>
+        <li class="num"><div><p><b>Check it</b> in a new terminal:</p>
+          <div class="cmd"><pre><code>trirouter doctor</code></pre></div></div></li>
+      </ol>
+    </div>
+
+    <div class="os" id="os-linux" role="tabpanel" aria-labelledby="tab-linux" tabindex="0" hidden>
+      <ol>
+        <li class="num"><div><p><b>Get trirouter:</b></p>
+          <div class="cmd"><pre><code>git clone https://github.com/hajdu-patrik/trirouter.git
+cd trirouter</code></pre></div></div></li>
+        <li class="num"><div><p><b>Preview, then run the setup:</b></p>
+          <div class="cmd"><pre><code>python3 install.py --dry-run   <span class="c"># shows every change, makes none</span>
+python3 install.py</code></pre></div></div></li>
+        <li class="num"><div><p><b>Check it</b> in a new terminal:</p>
+          <div class="cmd"><pre><code>trirouter doctor</code></pre></div></div></li>
+      </ol>
+    </div>
+
+    <dl class="rows rows-3">
+      <div><dt>Everyday commands</dt><dd><code>trirouter doctor</code> checks the setup, <code>trirouter models</code> finds new models, <code>trirouter skills --apply</code> re-links skills. The <a href="https://github.com/hajdu-patrik/trirouter/blob/main/docs/cli.md">command reference</a> lists the rest.</dd></div>
+      <div><dt>Claude desktop Chat</dt><dd>Restart the app and add to your personal preferences: <em>call the trirouter route_prompt tool with my message and follow its instructions.</em></dd></div>
+      <div><dt>Updating</dt><dd>Run <code>git pull</code> in the trirouter folder, then <code>trirouter sync</code>.</dd></div>
+    </dl>
+  </section>
+
+  <section id="faq" class="wrap">
+    <h2>Questions</h2>
+    <details open><summary>Is trirouter free?</summary><p>Yes. It is MIT-licensed and uses only the Python standard library. The built-in classifier needs no key; an optional JEV (TypeSafe) token or OpenRouter key gives better decisions.</p></details>
+    <details><summary>Does it send my prompts anywhere?</summary><p>Without a key nothing leaves your computer. With a JEV key the prompt goes to TypeSafe or OpenRouter for the decision, with secrets redacted. Start a prompt with <code>#norouter</code> or <code>#privat</code> to skip routing for that one.</p></details>
+    <details><summary>Can a hook really change the model?</summary><p>No tool lets a hook switch the running model, so trirouter generates one worker agent per model and effort and tells the session to delegate to the right one. Antigravity's choice stays advisory, because its agents pin a tier, not an effort.</p></details>
+    <details><summary>Can I override a decision?</summary><p>Yes. Add <code>#haiku</code>, <code>#sonnet</code>, <code>#opus</code>, <code>#fable</code>, <code>#codex</code> or <code>#antigravity</code> in Claude Code, or <code>#fast</code>, <code>#main</code>, <code>#deep</code> in Codex and Antigravity. <code>trirouter providers disable codex</code> switches it off in one tool.</p></details>
+    <details><summary>Does it slow my prompts down?</summary><p>The local decision takes a moment; a JEV call has a short timeout and falls back to the local classifier. <code>trirouter daemon enable</code> serves the hooks from one resident process.</p></details>
+    <details><summary>How do I remove it?</summary><p>Run <code>trirouter uninstall</code>. Hooks, MCP entries, remote access and the command go; your skills stay in <code>~/.skills</code>. Something wrong? Run <code>trirouter doctor</code> and open an issue on <a href="https://github.com/hajdu-patrik/trirouter/issues">GitHub</a>.</p></details>
+  </section>
+
+  <div class="end">
+    <h2>Route your next prompt</h2>
+    <p>Install it once and every tool on your computer starts with the right model.</p>
+    <div class="ctas"><a class="btn primary" href="#install">Install trirouter</a>
+      <a class="btn ghost" href="https://github.com/hajdu-patrik/trirouter">View on GitHub</a></div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>MIT licensed. Not affiliated with Anthropic, OpenAI or Google. No cookies, no tracking.</span>
+    <a href="https://github.com/hajdu-patrik/trirouter/blob/main/CHANGELOG.md">Changelog</a>
+    <a href="https://github.com/hajdu-patrik/trirouter/blob/main/docs/cli.md">Commands</a>
+    <a href="llms.txt">llms.txt</a>
+  </div>
+</footer>
+<script src="assets/site.js?v=1" defer></script>
+</body>
+</html>
