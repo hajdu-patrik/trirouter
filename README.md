@@ -65,7 +65,7 @@ prompt ─► hook / MCP tool ─► trirouter/core.route()
                                ├─ split_pasted()      pasted blocks never decide language or task
                                ├─ is_destructive()    regex safety net (+ JEV verdict)
                                ├─ catalog.prefilter() shared skill catalog → ≤ 5 candidates
-                               ├─ classify()          JEV (1.8 s timeout, cached) or the built-in classifier
+                               ├─ classify()          JEV (1.2 s timeout, cached) or the built-in classifier
                                ├─ decide()            routes.json: task × difficulty → tier, then the cost cap
                                └─ render()            targets.json: tier → worker, model, effort
        + queue_state            earlier work still running? → "finish it first"

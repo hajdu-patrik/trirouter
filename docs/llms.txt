@@ -1,19 +1,34 @@
 # trirouter
 
-> trirouter is a free, open-source (MIT) prompt router for Claude Code, OpenAI Codex and Google Antigravity. It runs before every prompt, in every project, in the CLIs, the desktop apps and remote sessions, and decides for that one request: which model and reasoning effort to use, how many extra agents may run in parallel, which skill fits, whether the request is irreversible (then the model must ask first) and which language to answer in. It also protects work that is still running. Python 3.10+, standard library only, Windows, macOS and Linux.
+> trirouter is a free, open-source (MIT) prompt router for Claude Code, OpenAI Codex and Google Antigravity. It runs before every prompt, through each tool's hooks or an MCP tool, and decides for that one request which model and reasoning effort to use, how many extra agents may run in parallel, which skill fits, whether the request is irreversible and which language to answer in. It needs Python 3.10 or newer, uses only the standard library and runs on Windows, macOS and Linux.
 
 Key facts:
 
-- How it hooks in: Claude Code through UserPromptSubmit, Stop, SessionStart, SubagentStart, PreToolUse and PostToolUse hooks; Codex through UserPromptSubmit and Stop hooks; Antigravity through PreInvocation and Stop hooks; Claude desktop Chat and Cowork through the MCP tool `route_prompt`; scripts through `trirouter route`.
-- Output: one line of context per prompt, for example `[router] task=general difficulty=2 lang=en model=opus effort=high. Delegate the work to the opus-worker-high subagent. Respond in English.`
-- Enforcement: hooks cannot switch the running model, so trirouter generates one worker agent per model and effort pair (Claude `<model>-worker-<effort>`, Codex roles `<model>-<effort>`, Antigravity `gemini-flash-worker` / `gemini-pro-worker`) and the session delegates to the right one.
-- Decision pipeline: follow-up detection ("yes, do it" keeps the last decision), pasted-text split, irreversibility check, skill catalog prefilter, classification (JEV / TypeSafe or OpenRouter when a key is set, otherwise a built-in local classifier), routing tables (task x difficulty -> tier, then a cost cap), rendering for the tool.
-- Models: Claude only through generic family aliases (haiku, sonnet, opus, fable); a daily check picks up new and retired models (`trirouter models`).
-- Parallel agents: 0 by default, +1 for two independent substantial parts, up to +4 for a from-scratch feature.
-- Skills: one shared folder `~/.skills` for all three tools; third-party skills are scanned with SkillSpector before linking, flagged ones go to a quarantine you control.
-- Overrides: `#haiku #sonnet #opus #fable #codex #antigravity` (Claude Code), `#fast #main #deep` (Codex, Antigravity); `#norouter` / `#privat` skip routing.
-- Privacy: without a key nothing leaves the computer; with a JEV key the prompt is sent to TypeSafe or OpenRouter for the decision, secrets redacted. Keys are stored with DPAPI on Windows, mode 0600 elsewhere.
-- Install: `git clone https://github.com/hajdu-patrik/trirouter.git`, `cd trirouter`, `python install.py --dry-run` (preview), `python install.py`, then `trirouter doctor`. Remove with `trirouter uninstall`.
+- trirouter adds one line of context to each prompt, for example: `[router] task=general difficulty=2 lang=en model=opus effort=high. Delegate the work to the opus-worker-high subagent. Respond in English.`
+- In Claude Code, trirouter uses the UserPromptSubmit, Stop, SessionStart, SubagentStart, PostModelSwitch, PreToolUse and PostToolUse hooks. Claude Code on the web uses a project hook.
+- In OpenAI Codex (CLI and the ChatGPT app), trirouter uses the UserPromptSubmit and Stop hooks. Codex runs a new hook only after you trust it with `/hooks`.
+- In Google Antigravity (CLI and desktop app), trirouter uses the PreInvocation and Stop hooks.
+- Claude desktop Chat and Cowork have no hooks; they call the trirouter MCP tool `route_prompt` when the user's personal preferences ask them to.
+- Scripts and other agents get the same decision from `trirouter route --json "<text>"`.
+- Hooks cannot switch the running model, so trirouter generates one worker agent per model and effort pair (Claude `<model>-worker-<effort>`, Codex roles `<model>-<effort>`, Antigravity `gemini-flash-worker` and `gemini-pro-worker`) and the session delegates to the right one. In Antigravity the model choice stays advisory, because its agents pin a tier, not an effort.
+- Most prompts are answered in the session itself; harder ones are delegated to a stronger worker agent.
+- The decision pipeline is: follow-up detection ("yes, do it" keeps the last decision), pasted-text split, irreversibility check, skill catalog prefilter, classification, routing tables (task and difficulty give a tier, then a cost cap applies) and rendering for the tool.
+- Classification uses JEV, through TypeSafe or OpenRouter, when a key is set. Without a key, a built-in local classifier decides, so trirouter works out of the box.
+- A JEV call times out after 1.2 seconds by default (`JEV_TIMEOUT`), and the local classifier decides instead.
+- trirouter addresses Claude models only through generic family aliases (haiku, sonnet, opus, fable). A daily check picks up new and retired models, and `trirouter models` runs it by hand.
+- Extra parallel agents are 0 by default: +1 for two independent, substantial parts, up to +4 for an exceptionally large from-scratch build that also needs custom tooling. More than one extra agent is allowed only for hard tasks.
+- Irreversible requests (deleting, force-pushing, wiping) make the model list the exact actions and wait for an explicit yes.
+- The answer follows the language of the prompt; pasted text never decides the language or the task.
+- A prompt sent while earlier work is still running is told to finish or protect that work, never stop or overwrite it.
+- All three tools share one skill folder, `~/.skills`. Third-party skills are scanned with SkillSpector when it is installed, and the user chooses which flagged skills go to quarantine.
+- Overrides at the start or end of a prompt: `#haiku`, `#sonnet`, `#opus`, `#fable`, `#codex`, `#antigravity` in Claude Code; `#fast`, `#main`, `#deep` in Codex and Antigravity.
+- `#norouter` or `#privat` anywhere in a prompt skips routing, and nothing is sent to TypeSafe.
+- Without a key, no prompt leaves the computer. With a key, the prompt is sent to TypeSafe or OpenRouter for the decision, with secrets redacted.
+- Keys are encrypted with DPAPI on Windows and stored in a mode 0600 `config.json` on macOS and Linux.
+- `trirouter providers disable codex` switches the router off in one tool; `trirouter daemon enable` serves the Claude Code hooks from one resident process.
+- Install: `git clone https://github.com/hajdu-patrik/trirouter.git`, `cd trirouter`, `python install.py --dry-run` to preview, `python install.py` to set up, then `trirouter doctor` in a new terminal. Setup keeps a `.bak` of every config file it changes.
+- Remove: `trirouter uninstall` removes the hooks, MCP entries, remote access and the `trirouter` command; skills stay in `~/.skills`.
+- trirouter is not affiliated with Anthropic, OpenAI or Google.
 
 ## Docs
 
