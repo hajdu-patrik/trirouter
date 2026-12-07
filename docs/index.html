@@ -108,7 +108,7 @@
     ]
   }
   </script>
-  <link rel="stylesheet" href="assets/site.css?v=4">
+  <link rel="stylesheet" href="assets/site.css?v=5">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -166,19 +166,19 @@
     <p class="intro">You type prompts as before. trirouter runs in between, in every project, and adds one line of
       context to each prompt.</p>
     <ol class="steps">
-      <li><a class="shot" href="assets/step-1.webp"><img src="assets/step-1.webp" srcset="assets/step-1-640.webp 640w, assets/step-1.webp 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="trirouter setup --dry-run in a terminal: it finds Claude Code, Codex and Antigravity and previews connecting the prompt hooks and the MCP server without changing anything" width="1280" height="720" loading="lazy" decoding="async"></a>
+      <li><button type="button" class="shot" aria-label="Enlarge: trirouter setup --dry-run in a terminal: it finds Claude Code, Codex and Antigravity and previews connecting the prompt hooks and the MCP server without changing anything"><img src="assets/step-1.webp" srcset="assets/step-1-640.webp 640w, assets/step-1.webp 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="trirouter setup --dry-run in a terminal: it finds Claude Code, Codex and Antigravity and previews connecting the prompt hooks and the MCP server without changing anything" width="1280" height="720" loading="lazy" decoding="async"></button>
         <div><h3 class="num">You send a prompt</h3>
         <p>In any of the three tools: in the terminal, the desktop app or a remote session. A hook hands it to
           trirouter. Claude desktop Chat and Cowork call the <code>route_prompt</code> MCP tool instead.</p></div></li>
-      <li><a class="shot" href="assets/step-2.webp"><img src="assets/step-2.webp" srcset="assets/step-2-640.webp 640w, assets/step-2.webp 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="Three trirouter route results: a Hungarian prompt is answered in Hungarian, a destructive prompt gets a safety instruction to ask first, and yes, do it stays in the current session" width="1280" height="720" loading="lazy" decoding="async"></a>
+      <li><button type="button" class="shot" aria-label="Enlarge: Three trirouter route results: a Hungarian prompt is answered in Hungarian, a destructive prompt gets a safety instruction to ask first, and yes, do it stays in the current session"><img src="assets/step-2.webp" srcset="assets/step-2-640.webp 640w, assets/step-2.webp 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="Three trirouter route results: a Hungarian prompt is answered in Hungarian, a destructive prompt gets a safety instruction to ask first, and yes, do it stays in the current session" width="1280" height="720" loading="lazy" decoding="async"></button>
         <div><h3 class="num">It reads the request</h3>
         <p>A go-ahead like <span class="ask">yes, do it</span> keeps the last decision. Pasted text, such as logs, never
           decides the language or the task. A safety check looks for anything irreversible.</p></div></li>
-      <li><a class="shot" href="assets/step-3.webp"><img src="assets/step-3.webp" srcset="assets/step-3-640.webp 640w, assets/step-3.webp 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="JSON routing decision for a hard architecture prompt: model opus, effort high, worker opus-worker-high, tier deep, no extra agents" width="1280" height="720" loading="lazy" decoding="async"></a>
+      <li><button type="button" class="shot" aria-label="Enlarge: JSON routing decision for a hard architecture prompt: model opus, effort high, worker opus-worker-high, tier deep, no extra agents"><img src="assets/step-3.webp" srcset="assets/step-3-640.webp 640w, assets/step-3.webp 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="JSON routing decision for a hard architecture prompt: model opus, effort high, worker opus-worker-high, tier deep, no extra agents" width="1280" height="720" loading="lazy" decoding="async"></button>
         <div><h3 class="num">It decides</h3>
         <p>A classifier rates the task and its difficulty. Routing tables turn that into a tier, a model, an effort,
           a parallel-agent budget and up to one skill from the shared catalog.</p></div></li>
-      <li><a class="shot" href="assets/step-4.webp"><img src="assets/step-4.webp" srcset="assets/step-4-640.webp 640w, assets/step-4.webp 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="A Claude Code session in which the trirouter hook adds a routing line under the prompt and Claude hands the task to the opus-worker-high agent" width="1280" height="720" loading="lazy" decoding="async"></a>
+      <li><button type="button" class="shot" aria-label="Enlarge: A Claude Code session in which the trirouter hook adds a routing line under the prompt and Claude hands the task to the opus-worker-high agent"><img src="assets/step-4.webp" srcset="assets/step-4-640.webp 640w, assets/step-4.webp 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="A Claude Code session in which the trirouter hook adds a routing line under the prompt and Claude hands the task to the opus-worker-high agent" width="1280" height="720" loading="lazy" decoding="async"></button>
         <div><h3 class="num">The tool follows it</h3>
         <p>Most prompts are answered in the session itself. Harder ones go to a generated worker agent such as
           <code>opus-worker-high</code>, so the model and effort are enforced, not just suggested.</p></div></li>
@@ -251,8 +251,8 @@
           <div class="cmd"><pre><code>git clone https://github.com/hajdu-patrik/trirouter.git
 cd trirouter</code></pre></div>
           <small>No Python yet? <code>winget install Python.Python.3.12</code>, then open a new terminal.</small></div></li>
-        <li class="num"><div><p><b>Preview, then run the setup.</b> It detects your tools, connects the hooks and the MCP server and installs the <code>trirouter</code> command:</p>
-          <div class="cmd"><pre><code>python install.py --dry-run   <span class="c"># shows every change, makes none</span>
+        <li class="num"><div><p><b>Preview, then run the setup.</b> The first command only lists the changes. The second detects your tools, connects the hooks and the MCP server and installs the <code>trirouter</code> command:</p>
+          <div class="cmd"><pre><code>python install.py --dry-run
 python install.py</code></pre></div></div></li>
         <li class="num"><div><p><b>Check it</b> in a new terminal:</p>
           <div class="cmd"><pre><code>trirouter doctor</code></pre></div>
@@ -266,8 +266,8 @@ python install.py</code></pre></div></div></li>
           <div class="cmd"><pre><code>git clone https://github.com/hajdu-patrik/trirouter.git
 cd trirouter</code></pre></div>
           <small>No recent Python? <code>brew install python@3.12</code>.</small></div></li>
-        <li class="num"><div><p><b>Preview, then run the setup:</b></p>
-          <div class="cmd"><pre><code>python3 install.py --dry-run   <span class="c"># shows every change, makes none</span>
+        <li class="num"><div><p><b>Preview, then run the setup.</b> The first command only lists the changes:</p>
+          <div class="cmd"><pre><code>python3 install.py --dry-run
 python3 install.py</code></pre></div></div></li>
         <li class="num"><div><p><b>Check it</b> in a new terminal:</p>
           <div class="cmd"><pre><code>trirouter doctor</code></pre></div></div></li>
@@ -279,8 +279,8 @@ python3 install.py</code></pre></div></div></li>
         <li class="num"><div><p><b>Get trirouter:</b></p>
           <div class="cmd"><pre><code>git clone https://github.com/hajdu-patrik/trirouter.git
 cd trirouter</code></pre></div></div></li>
-        <li class="num"><div><p><b>Preview, then run the setup:</b></p>
-          <div class="cmd"><pre><code>python3 install.py --dry-run   <span class="c"># shows every change, makes none</span>
+        <li class="num"><div><p><b>Preview, then run the setup.</b> The first command only lists the changes:</p>
+          <div class="cmd"><pre><code>python3 install.py --dry-run
 python3 install.py</code></pre></div></div></li>
         <li class="num"><div><p><b>Check it</b> in a new terminal:</p>
           <div class="cmd"><pre><code>trirouter doctor</code></pre></div></div></li>
@@ -320,6 +320,6 @@ python3 install.py</code></pre></div></div></li>
     <a href="llms.txt">llms.txt</a>
   </div>
 </footer>
-<script src="assets/site.js?v=1" defer></script>
+<script src="assets/site.js?v=2" defer></script>
 </body>
 </html>
