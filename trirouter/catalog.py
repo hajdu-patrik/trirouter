@@ -142,6 +142,26 @@ def known_path(path):
     return any(p.is_relative_to(PurePath(os.path.normcase(str(root)))) for root in roots)
 
 
+def known_resolved_path(path):
+    """True when `path` exists and resolves inside an existing known skill root (hub, bundled, or catalog sources)."""
+    if not isinstance(path, (str, os.PathLike)):
+        return False
+    raw = os.fspath(path)
+    if not isinstance(raw, str) or not raw or _CONTROL_RE.search(raw):
+        return False
+    try:
+        resolved = Path(raw).resolve(strict=True)
+    except (OSError, RuntimeError):
+        return False
+    for root in [HUB, BUNDLED, *(r for r, _, _, _ in SOURCES)]:
+        try:
+            if resolved.is_relative_to(Path(root).resolve(strict=True)):
+                return True
+        except (OSError, RuntimeError):
+            continue
+    return False
+
+
 def _skill_dirs(root, recursive):
     if not root.is_dir():
         return []

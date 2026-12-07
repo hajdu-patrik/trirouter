@@ -112,7 +112,7 @@ def test_unknown_paths_and_malformed_bodies(server):
 
 def test_oversized_body_is_rejected_unread(server):
     with socket.create_connection(("127.0.0.1", server.server_port), timeout=10) as s:
-        s.sendall((f"POST /hook/claude/UserPromptSubmit HTTP/1.1\r\nHost: x\r\n{daemon.TOKEN_HEADER}: {TOKEN}\r\n"
+        s.sendall((f"POST /hook/claude/UserPromptSubmit HTTP/1.1\r\nHost: 127.0.0.1\r\n{daemon.TOKEN_HEADER}: {TOKEN}\r\n"
                    f"Content-Length: {daemon.MAX_BODY + 1}\r\n\r\n").encode())
         assert s.recv(200).startswith(b"HTTP/1.1 413")
 
@@ -121,7 +121,7 @@ def test_chunked_body_is_read(server):
     body = json.dumps({"prompt": "#privat keep this local", "session_id": "c"}).encode()
     chunked = f"{len(body):x}\r\n".encode() + body + b"\r\n0\r\n\r\n"
     with socket.create_connection(("127.0.0.1", server.server_port), timeout=10) as s:
-        s.sendall((f"POST /hook/claude/UserPromptSubmit HTTP/1.1\r\nHost: x\r\n{daemon.TOKEN_HEADER}: {TOKEN}\r\n"
+        s.sendall((f"POST /hook/claude/UserPromptSubmit HTTP/1.1\r\nHost: 127.0.0.1\r\n{daemon.TOKEN_HEADER}: {TOKEN}\r\n"
                    "Transfer-Encoding: chunked\r\n\r\n").encode() + chunked)
         assert s.recv(200).startswith(b"HTTP/1.1 200")
 
@@ -438,3 +438,66 @@ def test_a_failing_warm_up_is_logged_not_raised(monkeypatch):
     assert eventually(lambda: runner.active == 0)
     assert "warming the routing model failed: ZeroDivisionError" in \
         (core.STATE_DIR / "logs" / "daemon.log").read_text(encoding="utf-8")
+
+
+def _raw_send(port, payload, half_close=False):
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+        s.sendall(payload)
+        if half_close:
+            s.shutdown(socket.SHUT_WR)
+        return s.recv(256)
+
+
+def test_host_origin_idle_timer_and_timeout_hardening(server):
+    assert daemon.Handler.timeout == 15
+    assert _raw_send(server.server_port, b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://evil.test\r\n\r\n").startswith(b"HTTP/1.1 403")
+    assert _raw_send(server.server_port, (f"POST /hook/claude/UserPromptSubmit HTTP/1.1\r\nHost: evil.test\r\n"
+                                          f"{daemon.TOKEN_HEADER}: {TOKEN}\r\nContent-Length: 2\r\n\r\n{{}}").encode()).startswith(b"HTTP/1.1 403")
+    assert _raw_send(server.server_port, (f"POST /hook/claude/UserPromptSubmit HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                                          f"Origin: https://evil.test\r\n{daemon.TOKEN_HEADER}: {TOKEN}\r\nContent-Length: 2\r\n\r\n{{}}").encode()).startswith(b"HTTP/1.1 403")
+    before = time.monotonic() - 100.0
+    server.last_request = before
+    assert call(server, "POST", "/hook/claude/UserPromptSubmit", b"{}", token="wrong")[0] == 403
+    assert call(server, "GET", "/nope", token=None)[0] == 404
+    assert server.last_request == before
+    assert call(server, "GET", "/health", token=None)[0] == 200
+    assert server.last_request > before
+    server.last_request = before
+    assert call(server, "POST", "/hook/claude/UserPromptSubmit", b'{"prompt": "#privat note"}')[0] == 200
+    assert server.last_request > before
+
+
+def test_framing_smuggling_truncation_and_log_path_sanitization(server):
+    hdr = f"POST /hook/claude/UserPromptSubmit HTTP/1.1\r\nHost: 127.0.0.1\r\n{daemon.TOKEN_HEADER}: {TOKEN}\r\n"
+    # TE + CL smuggling
+    assert _raw_send(server.server_port, (hdr + "Transfer-Encoding: chunked\r\nContent-Length: 2\r\n\r\n0\r\n\r\n").encode()).startswith(b"HTTP/1.1 400")
+    # Truncated fixed body
+    assert _raw_send(server.server_port, (hdr + "Content-Length: 10\r\n\r\n{}").encode(), half_close=True).startswith(b"HTTP/1.1 400")
+    # Missing chunk CRLF
+    assert _raw_send(server.server_port, (hdr + "Transfer-Encoding: chunked\r\n\r\n2\r\n{}XX\r\n0\r\n\r\n").encode()).startswith(b"HTTP/1.1 400")
+    # Truncated chunk & EOF in chunked size/trailers
+    assert _raw_send(server.server_port, (hdr + "Transfer-Encoding: chunked\r\n\r\n").encode(), half_close=True).startswith(b"HTTP/1.1 400")
+    assert _raw_send(server.server_port, (hdr + "Transfer-Encoding: chunked\r\n\r\n5\r\nab").encode(), half_close=True).startswith(b"HTTP/1.1 400")
+    assert _raw_send(server.server_port, (hdr + "Transfer-Encoding: chunked\r\n\r\n0\r\n").encode(), half_close=True).startswith(b"HTTP/1.1 400")
+    # 404 paths collapse to <unknown> in daemon.log; control chars stripped and bounded
+    log_path = core.STATE_DIR / "logs" / "daemon.log"
+    assert call(server, "POST", "/never-log-this-secret-path", b"{}")[0] == 404
+    assert eventually(lambda: log_path.exists() and "POST <unknown> 404" in log_path.read_text(encoding="utf-8"))
+    assert "never-log-this-secret-path" not in log_path.read_text(encoding="utf-8")
+    assert daemon._safe_log_path("/a\r\nb\x7fc" + "x" * 200, 403) == ("/abc" + "x" * 200)[:120]
+
+
+def test_rotate_token_and_backup_scrub_and_launcher_cmd():
+    first = daemon.token(create=True)
+    second = daemon.rotate_token()
+    assert second != first and len(second) >= 32 and daemon.token(create=False) == second
+    settings = P.PATHS["claude_settings"]
+    integ.claude_codex_hooks(settings, "claude", integ.Writer(True), transport="http")
+    integ.claude_codex_hooks(settings, "claude", integ.Writer(True), transport="command")
+    bak = settings.with_name(settings.name + ".bak")
+    assert bak.exists() and integ.http_hook_tokens(json.loads(bak.read_text(encoding="utf-8"))) == set()
+    assert second not in bak.read_text(encoding="utf-8")
+    assert 'C:\\py%%1\\python.exe' in integ.launcher_cmd(r"C:\py%1\python.exe")
+    for bad in ('C:\\a"b', "C:\\a\nb", "C:\\a\rb", "C:\\a\x00b"):
+        with pytest.raises(ValueError, match="unsafe python path"):
+            integ.launcher_cmd(bad)

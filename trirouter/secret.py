@@ -16,15 +16,19 @@ DPAPI = "dpapi"
 PLAIN, PROTECTED, UNREADABLE, NONE = "plaintext", "protected", "unreadable", "none"
 
 # Each pattern keeps its `keep` group (a label, "Bearer", the URL user) and masks the `secret` after it: PEM private
-# keys, labeled passwords/tokens, bearer/basic auth, URL passwords, and tokens by shape (OpenAI, GitHub, Google, AWS, JWT).
+# keys, labeled passwords/tokens, bearer/basic auth, URL passwords, and vendor tokens by shape.
 _SECRET_RES = (
-    re.compile(r"(?P<keep>-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)(?P<secret>[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----)"),
-    re.compile(r"(?P<keep>\b(?:password|passwd|pwd|api[_-]?key|secret[_-]?key|access[_-]?key|auth[_-]?token"
-               r"|api[_-]?token|x-trirouter-token)\b\s*[=:]\s*[\"']?)(?P<secret>[^\s\"']{4,})", re.I),
+    re.compile(r"(?P<keep>-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)(?P<secret>[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$))"),
+    re.compile(r"(?P<keep>(?<![A-Za-z0-9])(?:password|passwd|pwd|api[_-]?key|secret[_-]?key|access[_-]?key|auth[_-]?token"
+               r"|api[_-]?token|client[_-]?secret|private[_-]?key|webhook[_-]?secret|jwt[_-]?secret|session[_-]?secret"
+               r"|github[_-]?token|x-trirouter-token)\b\s*[=:]\s*[\"']?)(?P<secret>[^\s\"']{4,})", re.I),
     re.compile(r"(?P<keep>\b(?:bearer|basic)\s+)(?P<secret>[\w.~+/=-]{8,})", re.I),
     re.compile(r"(?P<keep>://[^\s/:@]+:)(?P<secret>[^\s/@]+)(?=@)"),
-    re.compile(r"(?P<keep>)(?P<secret>sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}"
-               r"|xox[abp]-[\w-]{10,}|\bAKIA[0-9A-Z]{16}\b|\b\d/0A[\w-]{20,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})"),
+    re.compile(r"(?P<keep>)(?P<secret>sk-[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|rk_(?:live|test)_[A-Za-z0-9]{16,}"
+               r"|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|xox[a-z]-[\w-]{10,}|xapp-[\w-]{10,}"
+               r"|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\bglpat-[A-Za-z0-9_-]{16,}|\bhf_[A-Za-z0-9]{20,}"
+               r"|\bsbp_[A-Za-z0-9]{20,}|\bnpm_[A-Za-z0-9]{20,}|\bya29\.[A-Za-z0-9._-]{20,}"
+               r"|\b\d/0A[\w-]{20,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})"),
 )
 # Linear-time scan for generic long mixed-alphanumeric tokens (no lookahead backtracking on hyphenated logs).
 _LONG_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_+=-])[\w+=-]{32,}(?![A-Za-z0-9_+=-])")
@@ -145,10 +149,102 @@ def scrub_config(cfg):
     return {k: v for k, v in cfg.items() if k not in plaintext_fields(cfg)}
 
 
-def mode_is_private(path):
-    """False when a POSIX file is readable by group or others; always True on Windows."""
-    if IS_WINDOWS:
+_SDDL_WORLD_TRUSTEES = frozenset({"WD", "AU", "S-1-1-0", "S-1-5-11"})
+_SDDL_READ_RIGHTS = frozenset({"FA", "FR", "GA", "GR", "RD", "RC"})
+_SDDL_READ_MASK = 0x1 | 0x20000 | 0x10000000 | 0x80000000
+_SDDL_DACL_RE = re.compile(r"D:[^:()]*((?:\([^)]*\)\s*)*)")
+_SDDL_ACE_RE = re.compile(r"\(([^)]*)\)")
+
+
+def _sddl_grants_read(rights):
+    rights = rights.strip().upper()
+    if not rights:
+        return False
+    if rights.startswith("0X"):
+        try:
+            return bool(int(rights, 16) & _SDDL_READ_MASK)
+        except ValueError:
+            return False
+    tokens = {rights[i:i + 2] for i in range(0, len(rights) - 1, 2)}
+    return bool(tokens & _SDDL_READ_RIGHTS)
+
+
+def _sddl_is_private(sddl):
+    """True when the SDDL DACL grants neither Everyone (WD) nor Authenticated Users (AU) read access."""
+    if not isinstance(sddl, str):
         return True
+    dacl = _SDDL_DACL_RE.search(sddl)
+    if not dacl:
+        return True
+    for ace in _SDDL_ACE_RE.findall(dacl.group(1)):
+        parts = ace.split(";")
+        if (len(parts) >= 6 and parts[0].strip().upper() == "A"
+                and parts[5].strip().upper() in _SDDL_WORLD_TRUSTEES
+                and _sddl_grants_read(parts[2])):
+            return False
+    return True
+
+
+def _win_sddl(path):
+    """Windows DACL as an SDDL string (language-independent), or None on missing file / API error."""
+    if not os.path.exists(path):
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel32.LocalFree.restype = ctypes.c_void_p
+
+        advapi32.GetNamedSecurityInfoW.argtypes = [
+            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_void_p),
+        ]
+        advapi32.GetNamedSecurityInfoW.restype = wintypes.DWORD
+
+        advapi32.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [
+            ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD,
+            ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.DWORD),
+        ]
+        advapi32.ConvertSecurityDescriptorToStringSecurityDescriptorW.restype = wintypes.BOOL
+
+        SE_FILE_OBJECT = 1
+        DACL_SECURITY_INFORMATION = 4
+        SDDL_REVISION_1 = 1
+
+        sd = ctypes.c_void_p()
+        try:
+            if advapi32.GetNamedSecurityInfoW(
+                str(path), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                None, None, None, None, ctypes.byref(sd),
+            ) != 0 or not sd.value:
+                return None
+            sddl_ptr = ctypes.c_void_p()
+            try:
+                if not advapi32.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                    sd.value, SDDL_REVISION_1, DACL_SECURITY_INFORMATION,
+                    ctypes.byref(sddl_ptr), None,
+                ) or not sddl_ptr.value:
+                    return None
+                return ctypes.wstring_at(sddl_ptr.value)
+            finally:
+                if sddl_ptr.value:
+                    kernel32.LocalFree(sddl_ptr.value)
+        finally:
+            if sd.value:
+                kernel32.LocalFree(sd.value)
+    except (OSError, AttributeError, ImportError):
+        return None
+
+
+def mode_is_private(path):
+    """False when a POSIX file is readable by group/others, or a Windows file grants Everyone/Authenticated Users read."""
+    if IS_WINDOWS:
+        sddl = _win_sddl(path)
+        return True if sddl is None else _sddl_is_private(sddl)
     try:
         return (os.stat(path).st_mode & 0o077) == 0
     except OSError:

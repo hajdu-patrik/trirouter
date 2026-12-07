@@ -20,7 +20,7 @@ PROMPT = "please refactor the module in core.py and add tests for the parser"
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(core, "STATE_DIR", tmp_path)
     monkeypatch.setattr(core, "KEEPALIVE", False)
-    monkeypatch.setattr(core, "jev_endpoint", lambda: ("typesafe", "https://jev.test/v1", "k", "jev-x"))
+    monkeypatch.setattr(core, "jev_endpoint", lambda: ("typesafe", "https://api.typesafe.ai/v1/systemone", "k", "jev-x"))
     return tmp_path
 
 

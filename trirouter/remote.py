@@ -6,6 +6,7 @@ import os
 import plistlib
 import re
 import time
+import urllib.parse
 from pathlib import Path
 
 from . import core, platforms as P, secret
@@ -131,18 +132,22 @@ def claude_rc_args(claude, name, start_session=False):
 
 
 _PLAIN_ARG = re.compile(r"^[\w./:=-]+$")
+_CALL_META_RE = re.compile(r"[&|<>^!]")
+_PS_SMART_QUOTES = re.compile(r"([\u2018-\u201b])")
+_UNSAFE_SCRIPT_CHARS = '"\r\n\x00&|<>^%!'
 
 
-def _cmd_escape(value):
+def _cmd_escape(value, strip_meta=False):
     """Sanitizes a value for a double-quoted slot in a Windows .cmd file (no line breaks or quotes, `%` doubled)."""
-    return _one_line(value).replace("\x00", "").replace('"', "").replace("%", "%%")
+    s = _one_line(value).replace("\x00", "").replace('"', "").replace("%", "%%")
+    return _CALL_META_RE.sub("", s) if strip_meta else s
 
 
-def _cmd_args(args):
+def _cmd_args(args, for_call=False):
     """Arguments for a .cmd line: plain words stay bare, everything else is quoted with batch `%` escaped."""
     out = []
     for a in args:
-        s = _cmd_escape(a)
+        s = _cmd_escape(a, strip_meta=for_call)
         out.append(s if _PLAIN_ARG.match(s) else f'"{s}"')
     return " ".join(out)
 
@@ -152,7 +157,21 @@ def _ps(script):
 
 
 def _psq(value):
-    return "'" + str(value).replace("'", "''") + "'"
+    """PowerShell single-quoted literal; smart quotes terminate PS single-quoted strings so they become [char]0x...."""
+    text = str(value).replace("\x00", "")
+    if not _PS_SMART_QUOTES.search(text):
+        return "'" + text.replace("'", "''") + "'"
+    parts = [f"[char]0x{ord(c):04x}" if len(c) == 1 and "\u2018" <= c <= "\u201b" else "'" + c.replace("'", "''") + "'"
+             for c in _PS_SMART_QUOTES.split(text) if c]
+    if parts[0].startswith("[char]"):
+        parts.insert(0, "''")
+    return "(" + " + ".join(parts) + ")"
+
+
+def _check_script_path(path):
+    """Rejects batch/shell metacharacters, quotes and control characters in a generated script path."""
+    if any(ch in str(path) for ch in _UNSAFE_SCRIPT_CHARS):
+        raise ValueError(f"unsafe script path: {path!r}")
 
 
 def _task(name):
@@ -182,8 +201,7 @@ def _run_once(script, wait_s=30):
     result = STATE / "state" / "setup-task.txt"
     result.parent.mkdir(parents=True, exist_ok=True)
     result.unlink(missing_ok=True)
-    literal = str(result).replace("'", "''")
-    exe, args = _hidden_ps(f"& {{ {script} }} | Select-Object -Last 1 | Set-Content -LiteralPath '{literal}'")
+    exe, args = _hidden_ps(f"& {{ {script} }} | Select-Object -Last 1 | Set-Content -LiteralPath {_psq(result)}")
     _ps(f'$a = New-ScheduledTaskAction -Execute {_psq(exe)} -Argument {_psq(args)}; '
         f'Register-ScheduledTask {_task(TASK_ONCE)} -Action $a -RunLevel Limited -Force | Out-Null; '
         f'Start-ScheduledTask {_task(TASK_ONCE)}')
@@ -199,16 +217,19 @@ def _run_once(script, wait_s=30):
 
 
 # agy registers a console program under HKCU\...\Run, which opened a terminal window at every logon.
-_PS_WRAP_AGY = (f"$k = {_psq(RUN_KEY)}; $v = (Get-ItemProperty $k -ErrorAction SilentlyContinue).{AGY_RUN_VALUE}; "
-                f"if ($v -and $v -notlike '*--headless*') {{ $v = '\"' + $conhost + '\" --headless ' + $v; "
-                f"Set-ItemProperty $k {AGY_RUN_VALUE} $v }}")
+_PS_WRAP_AGY = (
+    f"$k = {_psq(RUN_KEY)}; $v = (Get-ItemProperty $k -ErrorAction SilentlyContinue).{AGY_RUN_VALUE}; "
+    r"""$agyOk = $v -and $v -match '^(?:"[^"]+\\conhost\.exe"\s+--headless\s+)?"?(?:[^"\r\n;&|`$<>]+\\)?agy\.exe"?\s+remote-control\s+serve\b' """
+    r"-and $v -notmatch '[\r\n;&|`$<>]'; "
+    f"if ($agyOk -and $v -notlike '*--headless*') {{ $v = '\"' + $conhost + '\" --headless ' + $v; "
+    f"Set-ItemProperty $k {AGY_RUN_VALUE} $v }}")
 # `agy remote-control stop` misses a daemon started headless through conhost (watchdog, setup): it is ended by name
 _PS_STOP_AGY = ("Get-CimInstance Win32_Process -Filter \"Name='agy.exe'\" | "
                 "? { $_.CommandLine -match 'remote-control serve' } | % { Stop-Process -Id $_.ProcessId -Force }")
 # Restart from the wrapped entry: a daemon without a console makes Windows open a terminal window
 # for every console program it runs (hooks, MCP).
-_PS_RESTART_AGY = (_PS_STOP_AGY + "; "
-                   "Start-Process -FilePath $conhost -ArgumentList ('--headless ' + ($v -replace '^\"[^\"]+\" --headless ', ''))")
+_PS_RESTART_AGY = ("if ($agyOk) { " + _PS_STOP_AGY + "; "
+                   "Start-Process -FilePath $conhost -ArgumentList ('--headless ' + ($v -replace '^\"[^\"]+\" --headless ', '')) }")
 
 
 def _setup_agy_windows(agy, name):
@@ -219,7 +240,7 @@ def _setup_agy_windows(agy, name):
         f"$o = & $agy remote-control start --name {_psq(name)} --session 2>&1 | Out-String; "
         "if ($LASTEXITCODE -ne 0) { 'error: ' + ($o -replace '\\s+', ' ').Trim(); return }; "
         f"{_PS_WRAP_AGY}; "
-        "if (-not $v) { 'no autostart entry'; return }; "
+        "if (-not $agyOk) { if (-not $v) { 'no autostart entry' } else { 'unexpected autostart entry' }; return }; "
         f"{_PS_RESTART_AGY}; 'ok'", wait_s=120)
     if out == "ok":
         return True, f"daemon \"{name}\" (antigravity.google.com), starts hidden at logon"
@@ -236,7 +257,7 @@ $conhost = {_psq(_conhost())}
 $e = (Get-Process explorer | Sort-Object StartTime | Select-Object -First 1).StartTime
 if (-not $e -or ((Get-Date) - $e).TotalMinutes -lt 3) {{ Start-Sleep -Seconds 60 }}
 {_PS_WRAP_AGY}
-if ($v -and -not (Get-CimInstance Win32_Process -Filter "Name='agy.exe'" | ? {{ $_.CommandLine -match 'remote-control serve' }})) {{
+if ($agyOk -and -not (Get-CimInstance Win32_Process -Filter "Name='agy.exe'" | ? {{ $_.CommandLine -match 'remote-control serve' }})) {{
     {_PS_RESTART_AGY}
 }}
 foreach ($t in {", ".join(_psq(t) for t in tasks)}) {{
@@ -248,6 +269,7 @@ foreach ($t in {", ".join(_psq(t) for t in tasks)}) {{
 
 def _setup_watchdog():
     script = BIN / "remote-watchdog.ps1"
+    _check_script_path(script)
     folders = tuple(_folder_task(f["name"]) for f in folders_saved())
     P.atomic_write(script, _watchdog_script((TASK_CLAUDE, TASK_CODEX) + folders))
     return _win_task(TASK_WATCHDOG, _conhost(), f'--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{script}"',
@@ -292,7 +314,9 @@ def _win_loop(task, script_name, workdir, command, tail):
     if any(ch in wd for ch in ('"', "\r", "\n", "\x00")):
         raise ValueError(f"unsafe working directory: {wd!r}")
     script = BIN / script_name
-    P.atomic_write(script, f'@echo off\ncd /d "{wd.replace("%", "%%")}"\n' + _loop_body(command), newline="\r\n")
+    _check_script_path(script)
+    P.atomic_write(script, f'@echo off\nsetlocal DisableDelayedExpansion\ncd /d "{wd.replace("%", "%%")}"\n'
+                   + _loop_body(command), newline="\r\n")
     _ps(f'Stop-ScheduledTask {_task(task)} -ErrorAction SilentlyContinue; ' + _stop_loop(script_name, tail))
     return _win_task(task, _conhost(), f'--headless cmd.exe /c "{script}"', wd)
 
@@ -399,9 +423,12 @@ def _setup_systemd(name, claude, workdir, args, key):
 def _setup_claude(name, claude, workdir, args, key=""):
     """One Claude Remote Control server; `key` names a folder's own server ("" is the single one)."""
     if P.IS_WINDOWS:
-        cmd_exe = _cmd_escape(claude)
-        code, out = _win_loop(_folder_task(key), _folder_script(key), workdir, f'"{cmd_exe}" {_cmd_args(args)}',
-                              _cmd_args(args))
+        is_batch = str(claude).lower().endswith((".cmd", ".bat"))
+        cmd_exe = _cmd_escape(claude, strip_meta=is_batch)
+        cmd_args = _cmd_args(args, for_call=is_batch)
+        prefix = "call " if is_batch else ""
+        code, out = _win_loop(_folder_task(key), _folder_script(key), workdir, f'{prefix}"{cmd_exe}" {cmd_args}',
+                              cmd_args)
     elif P.IS_MAC:
         code, out = _setup_launchd(name, claude, workdir, args, key)
     else:
@@ -494,7 +521,7 @@ def _remote_codex(workdir):
         # `remote-control start` cannot detach here (every process runs in a Job Object without breakaway): a scheduled
         # task runs the app server. One connection per computer: while the ChatGPT app holds it, this one retries.
         code, out = _win_loop(TASK_CODEX, "codex-remote.cmd", workdir,
-                              f'call "{_cmd_escape(codex)}" app-server --remote-control --listen off',
+                              f'call "{_cmd_escape(codex, strip_meta=True)}" app-server --remote-control --listen off',
                               "app-server --remote-control --listen off")
         done = ("remote app server runs hidden from logon; pair once: ChatGPT app > Settings > "
                 "Connections > Control this PC, or `codex remote-control pair`")
@@ -533,11 +560,14 @@ def codex_connection(minutes=30):
     if not dbs:
         return None
     try:
-        con = sqlite3.connect(f"file:{dbs[-1].as_posix()}?mode=ro", uri=True, timeout=2)
-        rows = con.execute("SELECT feedback_log_body FROM logs WHERE ts > ? AND target LIKE '%remote_control%' "
-                           "AND (feedback_log_body LIKE '%next_status=%' OR feedback_log_body LIKE '%failed to connect%') "
-                           "ORDER BY id DESC LIMIT 20", (int(time.time()) - minutes * 60,)).fetchall()
-        con.close()
+        db_uri = f"file:{urllib.parse.quote(dbs[-1].as_posix(), safe='/:')}?mode=ro"
+        con = sqlite3.connect(db_uri, uri=True, timeout=2)
+        try:
+            rows = con.execute("SELECT feedback_log_body FROM logs WHERE ts > ? AND target LIKE '%remote_control%' "
+                               "AND (feedback_log_body LIKE '%next_status=%' OR feedback_log_body LIKE '%failed to connect%') "
+                               "ORDER BY id DESC LIMIT 20", (int(time.time()) - minutes * 60,)).fetchall()
+        finally:
+            con.close()
     except sqlite3.Error:
         return None
     states = [s for (body,) in rows for s in re.findall(r"next_status=(\w+)", body)]

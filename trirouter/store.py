@@ -15,8 +15,9 @@ class FileLock:
     """An O_EXCL lock file with its owner's token. As a context manager it waits `wait_s`, then goes on WITHOUT the lock
     (`held` says which): a hook must not block. Stale files are taken over one taker at a time."""
 
-    def __init__(self, path, stale_s, wait_s=0.0):
+    def __init__(self, path, stale_s, wait_s=0.0, allow_takeover=True):
         self.path, self.stale_s, self.wait_s = Path(path), stale_s, wait_s
+        self.allow_takeover = allow_takeover
         nonce = os.urandom(8).hex()
         self.token = f"{os.getpid()} {nonce}\n"
         self._aside = self.path.with_name(f"{self.path.name}.{nonce}")
@@ -51,7 +52,13 @@ class FileLock:
     def _take_over(self):
         """Removes the stale lock file, True when it did. Takers go one at a time through a second lock file and
         re-check under it: a late taker finds the quicker one's fresh lock and leaves it alone."""
-        guard = FileLock(self.path.with_name(f"{self.path.name}.break"), self.stale_s)
+        if not self.allow_takeover:
+            try:
+                os.unlink(self.path)
+                return True
+            except OSError:
+                return False
+        guard = FileLock(self.path.with_name(f"{self.path.name}.break"), self.stale_s, allow_takeover=False)
         if not guard.acquire():
             return False
         try:

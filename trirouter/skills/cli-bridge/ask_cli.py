@@ -5,14 +5,18 @@ import argparse
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 TIMEOUT_S = int(os.environ.get("CLI_BRIDGE_TIMEOUT", "600"))
+MAX_PROMPT_BYTES = 512 * 1024
 FALLBACK = {"agy": Path(os.environ.get("LOCALAPPDATA", "")) / "agy" / "bin" / "agy.exe"}
-OPTION_RE = re.compile(r"[\w.:/-]+")  # a model or effort name reaches the CLI as an argument: one plain word
+OPTION_RE = re.compile(r"[A-Za-z0-9_.:/-]+")  # a model or effort name reaches the CLI as an argument: one plain word
+_SENSITIVE_NAMES = frozenset({"config.json", "daemon.json", ".env", "id_rsa", "id_ed25519"})
+_SENSITIVE_DIRS = frozenset({".ssh", ".aws", ".gnupg", ".kube"})
 
 
 def find(exe):
@@ -64,15 +68,46 @@ def _is_temp_prompt_file(path):
     return False
 
 
+def _path_is_sensitive(path):
+    parts = [p.lower() for p in path.parts]
+    name = path.name.lower()
+    if name in _SENSITIVE_NAMES or name.startswith(".env."):
+        return True
+    return any(p in _SENSITIVE_DIRS for p in parts[:-1]) or name in _SENSITIVE_DIRS
+
+
+def _is_sensitive_path(path):
+    """True when `path` (or its symlink target) names a credential/config file or lives inside a secret directory."""
+    path = Path(path)
+    if _path_is_sensitive(path):
+        return True
+    try:
+        return _path_is_sensitive(path.resolve(strict=False))
+    except (OSError, RuntimeError):
+        return True
+
+
 def read_prompt(prompt_file):
     """The prompt text: the file's content (removed once read only when inside a temp folder), else stdin."""
     if prompt_file:
-        data = prompt_file.read_bytes()
-        if _is_temp_prompt_file(prompt_file):
-            prompt_file.unlink()
+        prompt_file = Path(prompt_file)
+        if _is_sensitive_path(prompt_file):
+            raise OSError(f"refusing to read sensitive path: {prompt_file}")
+        resolved = prompt_file.resolve(strict=True)
+        st = resolved.stat()
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(f"prompt path is not a regular file: {prompt_file}")
+        if st.st_size > MAX_PROMPT_BYTES:
+            raise OSError("prompt exceeds 512 KiB limit")
+        with open(resolved, "rb") as f:
+            data = f.read(MAX_PROMPT_BYTES + 1)
     else:
-        data = sys.stdin.buffer.read()
-    return data.decode("utf-8-sig", errors="replace").strip()
+        data = sys.stdin.buffer.read(MAX_PROMPT_BYTES + 1)
+    if len(data) > MAX_PROMPT_BYTES:
+        raise OSError("prompt exceeds 512 KiB limit")
+    if prompt_file and _is_temp_prompt_file(prompt_file):
+        prompt_file.unlink()
+    return data.decode("utf-8-sig", errors="replace").replace("\x00", "").strip()
 
 
 def main():

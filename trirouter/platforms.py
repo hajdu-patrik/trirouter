@@ -74,7 +74,7 @@ def is_link(p):
         return False
 
 
-_CMD_META_RE = re.compile(r'[&|<>^%"\r\n]')  # cmd.exe metacharacters that mklink /J through cmd /c would interpret
+_CMD_META_RE = re.compile(r'[&|<>^%"!\r\n\x00]')  # cmd.exe metacharacters that mklink /J through cmd /c would interpret
 
 
 def link_dir(link, target):

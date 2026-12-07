@@ -22,6 +22,7 @@ EN_WORDS = {
     "implement", "review", "design", "plan", "help", "me", "all", "by", "at", "as", "not",
 }
 _WORD_RE = re.compile(r"[a-záéíóöőúüű]+", re.I)
+_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200d\u2060\ufeff\u00ad]")
 
 
 def detect(text):
@@ -37,12 +38,13 @@ def detect(text):
 
 @functools.lru_cache(maxsize=16)
 def fold(text):
-    """Lowercase without accents ("Írj függvényt" -> "irj fuggvenyt"): the keyword patterns are written that way.
+    """Lowercase without accents or zero-width chars ("Írj függvényt" -> "irj fuggvenyt"): keywords are written that way.
     Memoised: one prompt is folded by a dozen checks."""
-    if (text or "").isascii():  # nothing to strip: a huge pasted log costs one lower()
-        return (text or "").lower()
-    t = unicodedata.normalize("NFKD", (text or "").lower())
-    return "".join(c for c in t if not unicodedata.combining(c))
+    s = text or ""
+    if s.isascii():  # nothing to strip: a huge pasted log costs one lower()
+        return s.lower()
+    t = unicodedata.normalize("NFKD", _ZERO_WIDTH_RE.sub("", s).lower())
+    return _ZERO_WIDTH_RE.sub("", "".join(c for c in t if not unicodedata.combining(c)))
 
 
 def respond_line(lang):

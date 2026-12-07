@@ -65,11 +65,11 @@ jobs:
           if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             e2e=true  # manual run, new branch or rewritten history: no base to compare with
           else
-            for f in $(git diff --name-only "$BASE" HEAD); do
+            while IFS= read -r f; do
               for p in $E2E_PATHS; do
                 case "$f" in "$p"*) e2e=true ;; esac
               done
-            done
+            done < <(git diff --name-only "$BASE" HEAD)
           fi
           echo "e2e=$e2e" | tee -a "$GITHUB_OUTPUT"
 

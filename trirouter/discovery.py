@@ -211,7 +211,7 @@ def list_antigravity(exe):
     found = {}
     for line in out.splitlines():
         parts = line.strip().split(None, 1)
-        if len(parts) < 2 or line.startswith("Fetching") or not re.fullmatch(r"[A-Za-z0-9][\w.\-]*", parts[0]):
+        if len(parts) < 2 or line.startswith("Fetching") or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.\-]*", parts[0]):
             continue
         slug, name = parts
         m = _AGY_LEVEL.fullmatch(slug)
@@ -298,7 +298,7 @@ def _try_model(model_id, argv):
 
 
 def probe_codex(exe, model_id):
-    return _try_model(model_id, [exe, "exec", "--skip-git-repo-check", "-m", model_id, "-c",
+    return _try_model(model_id, [exe, "exec", "--skip-git-repo-check", "-s", "read-only", "-m", model_id, "-c",
                                  "model_reasoning_effort=low", PROBE_PROMPT])
 
 

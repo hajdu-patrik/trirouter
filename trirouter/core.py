@@ -214,6 +214,14 @@ DESTRUCTIVE_RE = re.compile(
     r"|\b(remove|eltavolit\w*|tavolits\w*\s+el|uninstall\w*)\b[^.?!\n]{0,40}" + _OBJ +
     r"|\brm\s+-\w*[rf]|\brmdir\b|\brd\s+/s\b|\bdel\s+/[sqf]|\bremove-item\b|\bclear-content\b|\bformat-volume\b"
     r"|\bshred\b|\bmkfs\b|\bdd\s+if=[^\n]{1,80}\bof=/dev/"
+    r"|\bchmod\s+-[a-z]*r[a-z]*\s+777\b|\bicacls\b[^\n]{0,60}/grant\s+everyone\b"
+    r"|\bdocker\s+(?:system|volume|container|image)\s+prune\b|\bdocker\s+(?:rm|rmi|volume\s+rm)\b"
+    r"|\bgit\s+push\s+\S+\s+:\S+|\bgit\s+push\b[^\n]{0,40}--delete\b"
+    r"|\bfind\b[^\n]{0,80}\s-delete\b"
+    r"|\b(?:curl|wget)\b[^\n]{0,120}\|\s*(?:ba|z|da)?sh\b"
+    r"|\b(?:iwr|invoke-webrequest|irm|invoke-restmethod)\b[^\n]{0,120}\|\s*(?:iex|invoke-expression)\b"
+    r"|\breg\s+delete\b|\bschtasks\s+/delete\b|\bhelm\s+uninstall\b|\bdiskpart\b|\bcipher\s+/w\b|\bsdelete\b"
+    r"|\b(?:gcloud|az)\b[^\n]{0,60}\bdelete\b"
     r"|\bterraform\s+destroy\b|\bkubectl\s+delete\b|\baws\s+s3\s+rm\b|\bgh\s+repo\s+delete\b"
     r"|drop\s+(table|database|schema)|truncate\s+(table\s+)?\w+"
     r"|git\s+(reset\s+--hard|clean\s+-\w*f|push\s+\S*\s*(-f\b|--force))|force[- ]?push|force-?szal"
@@ -699,6 +707,7 @@ def build_questions(skills, effort=None, models=None):
 
 
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
+ALLOWED_JEV_HOSTS = frozenset({"api.typesafe.ai", "openrouter.ai", *LOOPBACK})
 
 
 def ask_jev(prompt, questions):
@@ -712,6 +721,8 @@ def ask_jev(prompt, questions):
     parts = urllib.parse.urlsplit(url)
     if parts.scheme != "https" and not (parts.scheme == "http" and parts.hostname in LOOPBACK):
         raise RuntimeError("the JEV endpoint must use https")
+    if parts.hostname not in ALLOWED_JEV_HOSTS and os.environ.get("TRIROUTER_ALLOW_CUSTOM_JEV_URL") != "1":
+        raise RuntimeError("untrusted JEV endpoint host (set TRIROUTER_ALLOW_CUSTOM_JEV_URL=1 to override)")
     body = json.dumps({"state": secret.redact(prompt)[:MAX_STATE_CHARS], "model": model,
                        "questions": questions}).encode("utf-8")
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}

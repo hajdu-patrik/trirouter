@@ -27,6 +27,7 @@ LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
 TOKEN_HEADER = "X-Trirouter-Token"
 PROVIDERS = P.PROVIDER_NAMES
 EVENT_RE = re.compile(r"^[A-Za-z]{1,64}$")
+_LOG_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 HEALTH_TIMEOUT_S = 0.2   # the SessionStart hook's check: a local answer takes a few milliseconds
 LOG_MAX = 512 * 1024     # daemon.log is cut to its newer half beyond this
 RELOAD_WAIT_S = 30.0     # a reload waits this long for the running requests; a stuck one must not freeze the daemon
@@ -63,6 +64,14 @@ def token(create=True):
     return state["token"]
 
 
+def rotate_token():
+    """Replaces the daemon's shared token in state/daemon.json with a fresh secret and returns it."""
+    state = read_state()
+    state["token"] = secrets.token_urlsafe(32)
+    _write_state(state)
+    return state["token"]
+
+
 def configured_port():
     """config.json daemon.port, else DEFAULT_PORT."""
     try:
@@ -78,6 +87,13 @@ transport = core.hook_transport
 def log(message):
     """One line in logs/daemon.log (never a prompt, never the token); bounded, never raises."""
     P.append_line(log_file(), f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {message}", max_bytes=LOG_MAX)
+
+
+def _safe_log_path(path, status):
+    """Bounds and sanitizes a request path for daemon.log; unknown 404 paths collapse to <unknown>."""
+    if status == 404:
+        return "<unknown>"
+    return _LOG_CTRL_RE.sub("", path or "")[:120]
 
 
 class HookRunner:
@@ -204,7 +220,7 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"  # keep-alive: Claude Code reuses the connection
     server_version = "trirouter"
     sys_version = ""
-    timeout = 60  # an idle keep-alive connection is dropped after this
+    timeout = 15  # an idle keep-alive connection is dropped after this
 
     def log_message(self, fmt, *args):  # the default writes every request to stderr
         pass
@@ -222,6 +238,13 @@ class Handler(BaseHTTPRequestHandler):
     def _reject(self, status):
         self.close_connection = True  # the unread body must never be parsed as the next request
         self._send(status)
+        self.wfile.flush()
+        try:  # graceful half-close + small drain: avoids a Windows TCP RST hiding the 4xx response from the client
+            self.connection.shutdown(socket.SHUT_WR)
+            self.connection.settimeout(0.05)
+            self.connection.recv(8192)
+        except OSError:
+            pass
         return status
 
     def _authorized(self):
@@ -231,63 +254,95 @@ class Handler(BaseHTTPRequestHandler):
     def _read_chunked(self):
         chunks, total = [], 0
         while True:
-            size = int(self.rfile.readline(1024).split(b";")[0].strip() or b"0", 16)
+            line = self.rfile.readline(1024)
+            if not line or not line.endswith(b"\n"):
+                raise ValueError("unexpected EOF in chunked size")
+            size = int(line.split(b";", 1)[0].strip(), 16)
             if size < 0:
                 raise ValueError("negative chunk size")
             if size == 0:
                 for _ in range(MAX_TRAILERS):
-                    if self.rfile.readline(4096) in (b"\r\n", b"\n", b""):
+                    trailer = self.rfile.readline(4096)
+                    if not trailer:
+                        raise ValueError("unexpected EOF in chunked trailers")
+                    if trailer in (b"\r\n", b"\n"):
                         return b"".join(chunks)
                 raise ValueError("too many chunked trailers")
             total += size
             if total > MAX_BODY:
                 return None
-            chunks.append(self.rfile.read(size))
-            self.rfile.readline(1024)
+            chunk = self.rfile.read(size)
+            if len(chunk) != size:
+                raise ValueError("truncated chunk")
+            chunks.append(chunk)
+            if self.rfile.readline(1024) not in (b"\r\n", b"\n"):
+                raise ValueError("missing chunk CRLF")
 
     def _read_body(self):
         """The request body, or None when it is larger than MAX_BODY."""
-        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
-            return self._read_chunked()
+        te_all = self.headers.get_all("Transfer-Encoding") or ()
         raw_len = self.headers.get("Content-Length")
+        if te_all and raw_len is not None:
+            raise ValueError("ambiguous framing")
+        if len(te_all) > 1 or len(self.headers.get_all("Content-Length") or ()) > 1:
+            raise ValueError("ambiguous framing")
+        if te_all:
+            if te_all[0].strip().lower() == "chunked":
+                return self._read_chunked()
+            raise ValueError("unsupported Transfer-Encoding")
         length = int(raw_len) if raw_len is not None else 0
         if length < 0:
             raise ValueError("negative Content-Length")
         if length > MAX_BODY:
             return None
-        return self.rfile.read(length) if length else b""
+        if not length:
+            return b""
+        data = self.rfile.read(length)
+        if len(data) != length:
+            raise ValueError("truncated body")
+        return data
 
     def _loopback_host(self):
         host = (self.headers.get("Host") or "").strip().lower()
         if not host:
             return True
-        name = host.rsplit(":", 1)[0] if not host.startswith("[") else host.split("]", 1)[0] + "]"
+        if host.startswith("["):
+            if "]" not in host:
+                return False
+            name = host.split("]", 1)[0] + "]"
+        else:
+            name = host.rsplit(":", 1)[0]
         return name in LOOPBACK_HOSTS
 
+    def _has_browser_origin(self):
+        return bool((self.headers.get("Origin") or "").strip())
+
     def do_GET(self):
-        self.server.last_request = time.monotonic()
-        if not self._loopback_host():
+        if not self._loopback_host() or self._has_browser_origin():
             return self._reject(403)
         if self.path.split("?", 1)[0] != "/health":
             return self._reject(404)
+        self.server.last_request = time.monotonic()
         body = json.dumps({"ok": True, "service": "trirouter", "pid": os.getpid(), "port": self.server.server_port,
                            "version": __version__}).encode("utf-8")
         self._send(200, body)
 
     def do_POST(self):
         t0 = time.perf_counter()
-        self.server.last_request = time.monotonic()
         path = self.path.split("?", 1)[0]
         status = self._post(path)
-        log(f"POST {path} {status} {int((time.perf_counter() - t0) * 1000)}ms")
+        log(f"POST {_safe_log_path(path, status)} {status} {int((time.perf_counter() - t0) * 1000)}ms")
 
     def _post(self, path):
+        if not self._loopback_host() or self._has_browser_origin():
+            return self._reject(403)
         parts = path.strip("/").split("/")
         is_hook = len(parts) == 3 and parts[0] == "hook" and parts[1] in PROVIDERS and EVENT_RE.match(parts[2])
         if not is_hook and path != "/shutdown":
             return self._reject(404)
         if not self._authorized():
             return self._reject(403)
+        self.server.last_request = time.monotonic()
         try:
             raw = self._read_body()
         except (ValueError, OSError):
@@ -422,7 +477,7 @@ def stop(wait=3.0):
     pid = info.get("pid")
     recorded = read_state().get("pid")
     # Only signal a PID we ourselves recorded in state/daemon.json: a spoofed /health must never kill another process.
-    if isinstance(pid, int) and pid > 0 and pid != os.getpid() and pid == recorded:
+    if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0 and pid != os.getpid() and pid == recorded:
         try:
             os.kill(pid, signal.SIGTERM)  # Windows: TerminateProcess
         except OSError:

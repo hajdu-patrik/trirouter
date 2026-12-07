@@ -1,8 +1,13 @@
 """Reloads a package's modules in place when its .py or config .json files change on disk."""
 import importlib
+import os
 import sys
 import time
 from pathlib import Path
+
+
+def _disabled():
+    return os.environ.get("TRIROUTER_HOTRELOAD", "").strip().lower() in ("0", "off", "false", "no")
 
 
 class HotReloader:
@@ -18,12 +23,16 @@ class HotReloader:
         self._checked_at = 0.0
 
     def _signature(self):
+        root = self.root.resolve()
         files = [*self.root.glob("*.py"), *self.root.glob("config/*.json")]
         sig = {}
         for path in files:
             try:
-                st = path.stat()
-            except OSError:
+                resolved = path.resolve()
+                if not resolved.is_relative_to(root):
+                    continue
+                st = resolved.stat()
+            except (OSError, RuntimeError):
                 continue
             sig[str(path)] = (st.st_mtime_ns, st.st_size)
         return sig
@@ -39,6 +48,8 @@ class HotReloader:
         """True when the next current() call would (re)load: nothing loaded yet, or a file changed."""
         if self.module is None:
             return True
+        if _disabled():
+            return False
         now = time.monotonic()
         if self.min_interval_s and now - self._checked_at < self.min_interval_s:
             return False
@@ -47,6 +58,8 @@ class HotReloader:
 
     def current(self):
         """The target module, reloaded first if a source or config file changed since the last load."""
+        if self.module is not None and _disabled():
+            return self.module
         sig = self._signature()
         if self.module is not None and sig == self._seen:
             return self.module

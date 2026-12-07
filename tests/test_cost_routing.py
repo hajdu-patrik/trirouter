@@ -222,7 +222,7 @@ def test_jev_waits_1_2_seconds_by_default():
 
 
 def test_network_setup_is_inside_the_jev_time_bound(monkeypatch):
-    monkeypatch.setattr(core, "jev_endpoint", lambda: ("typesafe", "https://jev.example/v1", "k", "m"))
+    monkeypatch.setattr(core, "jev_endpoint", lambda: ("typesafe", "https://api.typesafe.ai/v1/systemone", "k", "m"))
     monkeypatch.setattr(core, "KEEPALIVE", True)
     monkeypatch.setattr(core, "TIMEOUT_S", 0.2)
     monkeypatch.setattr("urllib.request.getproxies", lambda: time.sleep(1.0) or {})  # a slow proxy lookup

@@ -24,6 +24,11 @@ change, what changed rather than how; dates are ISO 8601.
 - A `PostToolUse` hook logs the model each subagent really ran on; the guard log records the session's effort
   (run `setup` again to add the hook).
 - The routing evaluation also checks skill selection, against a fixed sample catalog.
+- `skillscan.strict` in `config.json`: opt-in fail-closed skill scanning that blocks unscanned, failed-scan,
+  unknown-verdict or undecided `DO_NOT_INSTALL` skills from being linked.
+- `TRIROUTER_HOTRELOAD=0` turns off runtime hot-reloading in the hook daemon and MCP server.
+- JEV requests are restricted to `api.typesafe.ai`, `openrouter.ai` and loopback hosts by default
+  (`TRIROUTER_ALLOW_CUSTOM_JEV_URL=1` allows a custom endpoint).
 
 ### Removed
 - `setup --no-migrate` and `--no-completion` (use `--skip=migrate` / `--skip=completion`), `setup --jev-token` and
@@ -53,8 +58,13 @@ change, what changed rather than how; dates are ISO 8601.
   (setuptools 77 or newer); the test extra needs pytest 9.
 
 ### Fixed
-- Security hardening across skill linking, remote-access scripts, quarantine restore, MCP skill reads, the hook daemon,
-  secret redaction and `cli-bridge` prompt-file cleanup.
+- Security hardening across skill linking, remote-access scripts, quarantine restore, MCP skill reads and provider
+  validation, launcher/completion quoting, hot-reload symlink checks, backup/state permissions, secret redaction and
+  `cli-bridge` prompt-file handling (blocks sensitive paths and caps prompt size).
+- The hook daemon rejects non-loopback `Host` and browser `Origin` headers, enforces strict HTTP framing and
+  connection limits, verifies its recorded PID before stopping, and scrubs HTTP hook tokens from `settings.json.bak`.
+- Destructive-command detection ignores zero-width characters and covers additional irreversible shell, cloud,
+  container and Windows commands; the subagent guard caps over-budget retries per prompt.
 - Faster prompt routing and lower hook daemon overhead.
 - Research requests ("nézz utána", "kutatás", "look it up", "research ...") are recognised, with or without accents,
   and keep the web-search note even when JEV files them as general requests.

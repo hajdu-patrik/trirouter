@@ -82,7 +82,7 @@ def _transcript_tail(path):
 def _user_request(content):
     """Antigravity wraps the typed prompt in <USER_REQUEST> tags, followed by metadata."""
     _, opened, rest = content.partition("<USER_REQUEST>")
-    body, closed, _ = rest.partition("</USER_REQUEST>")
+    body, closed, _ = rest.rpartition("</USER_REQUEST>")
     return AGY_MODE_PREFIX.sub("", body if opened and closed else content)
 
 
@@ -401,11 +401,17 @@ def guard_enabled():
     return not (isinstance(guard, dict) and guard.get("agents") is False)
 
 
+HARD_OVER_BUDGET_CAP = 4  # hard ceiling on over-budget retries so a runaway loop cannot spawn unlimited subagents
+
+
 def _count_agent_call(entry):
-    """One Agent call against the prompt's budget. Over the budget the first time: 'deny' (not counted, it starts
-    nothing); every later call passes, so a retry the user asked for goes through."""
+    """One Agent call against the prompt's budget. First over-budget call is denied once, retries pass up to
+    budget + HARD_OVER_BUDGET_CAP, and calls past that cap get 'hard_deny'."""
+    budget = int(entry.get("budget") or 0)
     calls = int(entry.get("calls") or 0) + 1
-    if calls > int(entry.get("budget") or 0) and not entry.get("warned"):
+    if calls > budget + HARD_OVER_BUDGET_CAP:
+        return "hard_deny"
+    if calls > budget and not entry.get("warned"):
         entry["warned"] = True
         return "deny"
     entry["calls"] = calls
@@ -416,6 +422,11 @@ def deny_text(budget):
     return (f"[router] The router allowed {budget} subagent(s) for this request, and this call would exceed that. "
             "Do the work inline in this session or within that budget. If the user explicitly asked for (more) "
             "agents, simply call the tool again: the retry is allowed.")
+
+
+def hard_deny_text(budget):
+    return (f"[router] Subagent hard cap reached ({budget + HARD_OVER_BUDGET_CAP} calls for budget {budget}). "
+            "Do the remaining work inline in this session; further retries are not allowed.")
 
 
 # Agents that only stand in for a tool (web-fetch is the one way to read a page in some sessions): never counted
@@ -511,10 +522,11 @@ def agent_guard(payload):
     record = {"ts": _now(), "session": _short_hash(_session_id(payload)), "prompt_id": prompt_id,
               "agent_type": agent_type, "budget": entry.get("budget"), "calls": entry.get("calls"),
               **({"effort": effort} if effort else {})}
-    if verdict == "deny":
-        log({**record, "action": "deny"}, GUARD_LOG)
+    if verdict in ("deny", "hard_deny"):
+        log({**record, "action": verdict}, GUARD_LOG)
+        reason = hard_deny_text(entry.get("budget", 0)) if verdict == "hard_deny" else deny_text(entry.get("budget", 0))
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                       "permissionDecisionReason": deny_text(entry.get("budget", 0))}}
+                                       "permissionDecisionReason": reason}}
     family = entry.get("family")  # the routed worker's family after the cost cap; None when nothing is delegated
     if family and not tool_input.get("model") and inherits_session_model(agent_type, _text(payload.get("cwd"))):
         log({**record, "action": "model", "model": family}, GUARD_LOG)

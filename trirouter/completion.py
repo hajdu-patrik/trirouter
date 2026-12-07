@@ -345,8 +345,19 @@ def fish_script():
     return "\n".join(out) + "\n"
 
 
+_PS_SMART_QUOTES = re.compile(r"([\u2018-\u201b])")
+
+
 def _pq(text):
-    return "'" + text.replace("'", "''") + "'"
+    """PowerShell single-quoted literal; smart quotes terminate PS single-quoted strings so they become [char]0x...."""
+    text = str(text).replace("\x00", "")
+    if not _PS_SMART_QUOTES.search(text):
+        return "'" + text.replace("'", "''") + "'"
+    parts = [f"[char]0x{ord(c):04x}" if len(c) == 1 and "\u2018" <= c <= "\u201b" else "'" + c.replace("'", "''") + "'"
+             for c in _PS_SMART_QUOTES.split(text) if c]
+    if parts[0].startswith("[char]"):
+        parts.insert(0, "''")
+    return "(" + " + ".join(parts) + ")"
 
 
 def powershell_script():
@@ -659,8 +670,10 @@ def powershell_function():
     """`trirouter` as a PowerShell function that starts the launcher's Python directly: going through trirouter.cmd
     makes cmd.exe ask "Terminate batch job (Y/N)?" after Ctrl+C. Arguments and $LASTEXITCODE pass through."""
     if P.IS_WINDOWS:
-        python = "'" + str(P.python_exe()).replace("'", "''") + "'"
-        target = f'& {python} "$HOME/.trirouter/bin/trirouter.py" @args'
+        exe = str(P.python_exe())
+        if any(ch in exe for ch in ("\r", "\n", "\x00")):
+            raise ValueError(f"unsafe python executable path: {exe!r}")
+        target = f'& {_pq(exe)} "$HOME/.trirouter/bin/trirouter.py" @args'
     else:
         target = '& "$HOME/.trirouter/bin/trirouter" @args'
     return f"function global:trirouter {{ {target} }}"

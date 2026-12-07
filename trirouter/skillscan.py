@@ -25,7 +25,7 @@ INSTALL_HINT = "uv tool install git+https://github.com/NVIDIA/skillspector.git@v
 SAFE, CAUTION, BLOCK = "SAFE", "CAUTION", "DO_NOT_INSTALL"
 TIMEOUT_S = {False: 600, True: 1800}  # static / with LLM analysis; large skills take minutes
 WORKERS = max(1, min(8, (os.cpu_count() or 2) // 2))  # parallel scans; each one is a CPU-bound process
-_SKIP_PARTS = {".git", "__pycache__", "node_modules"}
+_GIT_SKIP = frozenset({"objects", "logs", "refs"})
 
 
 def find_scanner():
@@ -52,17 +52,59 @@ def scanner_version(exe):
     return out.split()[-1] if out else "unknown"
 
 
+def _hash_link(h, rel, full):
+    h.update(b"L\0" + rel.as_posix().encode("utf-8", errors="replace") + b"\0<link>\0")
+    try:
+        target = os.readlink(full).encode("utf-8", errors="replace")
+    except OSError:
+        target = b"?"
+    h.update(target + b"\0")
+
+
+def _hash_stat(h, rel, full):
+    h.update(b"M\0" + rel.as_posix().encode("utf-8", errors="replace") + b"\0")
+    try:
+        st = full.lstat()
+        h.update(f"{st.st_size}:{st.st_mtime_ns}".encode("ascii"))
+    except OSError:
+        h.update(b"<unreadable>")
+    h.update(b"\0")
+
+
+def _hash_file(h, rel, full):
+    h.update(b"F\0" + rel.as_posix().encode("utf-8", errors="replace") + b"\0")
+    try:
+        h.update(full.read_bytes())
+    except OSError:
+        h.update(b"<unreadable>")
+    h.update(b"\0")
+
+
 def fingerprint(skill_dir):
-    """Content hash of the whole skill folder: any edit or added script triggers a new scan."""
+    """Content hash of the whole skill folder: any edit, link or added script triggers a new scan."""
     h = hashlib.sha256()
     root = Path(skill_dir)
-    for f in sorted(p for p in root.rglob("*") if p.is_file() and not _SKIP_PARTS & set(p.relative_to(root).parts)):
-        h.update(f.relative_to(root).as_posix().encode("utf-8") + b"\0")
-        try:
-            h.update(f.read_bytes())
-        except OSError:
-            h.update(b"<unreadable>")
-        h.update(b"\0")
+    for dirpath, dirnames, filenames in os.walk(root):
+        parts = Path(dirpath).relative_to(root).parts
+        in_git = bool(parts) and parts[-1] == ".git"
+        in_node = "node_modules" in parts
+        keep = []
+        for d in sorted(dirnames):
+            full = Path(dirpath, d)
+            if P.is_link(full):
+                _hash_link(h, full.relative_to(root), full)
+            elif d != "__pycache__" and not (in_git and d in _GIT_SKIP):
+                keep.append(d)
+        dirnames[:] = keep
+        for f in sorted(filenames):
+            full = Path(dirpath, f)
+            rel = full.relative_to(root)
+            if P.is_link(full):
+                _hash_link(h, rel, full)
+            elif in_node:
+                _hash_stat(h, rel, full)
+            else:
+                _hash_file(h, rel, full)
     return h.hexdigest()
 
 
@@ -112,14 +154,14 @@ def _progress(done, total):
         print(f"\r  scanned {done}/{total}", end="\n" if done == total else "", flush=True)
 
 
-def verdicts(skills, exe, version, llm, cache):
-    """{name: result}, cached per content hash, scanner version and scan mode, failed scans too (no retry
-    until a change). Each scan is its own process, so new or changed skills are scanned WORKERS at a time."""
+def verdicts(skills, exe, version, llm, cache, cache_errors=True):
+    """{name: result}, cached per content hash, scanner version and scan mode (failed scans too unless
+    `cache_errors` is False). Each scan is its own process, so new or changed skills run WORKERS at a time."""
     out, todo = {}, []
     for s in skills:
         key = f"{fingerprint(s)}:{version}:{'llm' if llm else 'static'}"
         hit = cache.get(s.name)
-        if hit and hit.get("key") == key:
+        if hit and hit.get("key") == key and (cache_errors or "error" not in (hit.get("result") or {})):
             out[s.name] = dict(hit["result"], accepted=hit.get("accepted", False))
         else:
             todo.append((s, key))
@@ -133,7 +175,7 @@ def verdicts(skills, exe, version, llm, cache):
         for done, future in enumerate(as_completed(futures), 1):
             (s, key), (result, cacheable) = futures[future], future.result()
             out[s.name] = result
-            if cacheable:
+            if cacheable and (cache_errors or "error" not in result):
                 cache[s.name] = {"key": key, "result": result}
             _progress(done, len(todo))
     print(f"skillscan: scanned in {time.monotonic() - started:.0f} s")
@@ -167,6 +209,16 @@ def configured_days(cfg=None, default=DEFAULT_DAYS):
         return min(days, MAX_INT) if isinstance(days, int) and not isinstance(days, bool) and days >= 0 else default
     except (KeyError, TypeError):
         return default
+
+
+def configured_strict(cfg=None):
+    """`skillscan.strict` of config.json (or of a parsed `cfg`); never raises."""
+    try:
+        if cfg is None:
+            cfg = P.read_config(None if CONFIG == STATE / "config.json" else CONFIG)
+        return bool((cfg.get("skillscan") or {}).get("strict"))
+    except (AttributeError, TypeError):
+        return False
 
 
 def _quarantine_dest(name):
@@ -234,7 +286,8 @@ def inside_quarantine(path):
 
 
 def _clear_readonly(func, path, *_):
-    os.chmod(path, stat.S_IRWXU)
+    if not P.is_link(path):
+        os.chmod(path, stat.S_IRWXU)
     func(path)
 
 
@@ -340,7 +393,7 @@ def restore(names, hub, act):
         if dest.parent.resolve() != hub_root.resolve():
             problems.append(f"{name}: refusing restore outside {hub_root}")
             continue
-        if dest.exists():
+        if dest.exists() or P.is_link(dest):
             problems.append(f"{name}: {dest} already exists - remove or rename it first")
             continue
         act(f"skillscan: restore {src} -> {dest}", lambda s=src, d=dest: (
@@ -397,28 +450,32 @@ def _resolve_flagged(flagged, act, choose, cache, days):
     return out
 
 
-def _summary():
+def _summary(strict=False):
     """One summary line per outcome instead of a line per skill: a large hub has dozens of CAUTION verdicts."""
-    return (("unasked", f"{BLOCK}, linked - decide in an interactive `{P.command_hint('skills --apply')}`, "
-                        "or keep all of them after a review with --accept-flagged"),
+    unasked = (f"{BLOCK}, blocked (strict) - decide in an interactive `{P.command_hint('skills --apply')}`, "
+               "or keep all of them after a review with --accept-flagged") if strict else (
+               f"{BLOCK}, linked - decide in an interactive `{P.command_hint('skills --apply')}`, "
+               "or keep all of them after a review with --accept-flagged")
+    return (("unasked", unasked),
             ("kept", f"{BLOCK}, linked - kept by you (asked again only if it changes)"),
             ("accepted", f"{BLOCK}, linked - accepted with --accept-flagged (asked again only if it changes)"),
             ("kept earlier", f"{BLOCK}, linked - kept by you earlier"),
             ("allowed", f"{BLOCK}, linked - allowed in config"),
             (CAUTION, f"{CAUTION}, linked"),
-            ("failed", "scan failed, linked unscanned until they change"))
+            ("failed", "scan failed, blocked (strict)" if strict else "scan failed, linked unscanned until they change"))
 
 
-def _usable_scanner(count):
+def _usable_scanner(count, strict=False):
     """(executable, version) of a SkillSpector that starts; (None, None) after warning that `count` skills go unscanned."""
+    action = "blocked (strict)" if strict else "linked unscanned"
     exe = find_scanner()
     if not exe:
-        print(f"[WARN] skillscan: SkillSpector not found - {count} skill(s) linked unscanned. Install: {INSTALL_HINT}")
+        print(f"[WARN] skillscan: SkillSpector not found - {count} skill(s) {action}. Install: {INSTALL_HINT}")
         return None, None
     version = scanner_version(exe)
     if isinstance(version, StartError):
         hint = f" {UV_TOOL_HINT}" if "trampoline" in version.lower() else ""
-        print(f"[WARN] skillscan: SkillSpector does not start ({version}) - {count} skill(s) linked unscanned.{hint}")
+        print(f"[WARN] skillscan: SkillSpector does not start ({version}) - {count} skill(s) {action}.{hint}")
         return None, None
     return exe, version
 
@@ -444,9 +501,10 @@ def _outcome(name, r, allow, accept_flagged, cache):
     return "flagged", label
 
 
-def _print_groups(groups, brief, hub):
+def _print_groups(groups, brief, hub, strict=False):
     """One warning line per outcome group; `brief` counts the CAUTION skills instead of naming them."""
-    for outcome, text in _summary() + (("unknown", "unknown verdict, linked"),):
+    unknown = ("unknown", "unknown verdict, blocked (strict)" if strict else "unknown verdict, linked")
+    for outcome, text in _summary(strict) + (unknown,):
         if brief and outcome == CAUTION and groups.get(outcome):
             print(f"[WARN] skillscan: {len(groups[outcome])} {text} (`{P.command_hint('skills')}` names them)")
         elif groups.get(outcome):
@@ -455,19 +513,26 @@ def _print_groups(groups, brief, hub):
         print(f"  Review one: {EXE} scan \"{hub / '<name>'}\"")
 
 
+def _group_names(groups, *keys):
+    return {label.split(" (")[0] for key in keys for label in groups.get(key, ())}
+
+
 def gate(skills, act, apply, llm=False, allow=(), choose=lambda items: None, accept_flagged=False,
-         days=None, brief=False):
+         days=None, brief=False, strict=None):
     """Scans the hub skills; returns the names that must not be linked. `choose(items)` picks, once and after all verdicts,
     the flagged skills to quarantine (a set of names; None: nobody to ask). `brief` counts CAUTION skills, not names."""
     allow = set(allow)
     if not skills:
         return set()
-    exe, version = _usable_scanner(len(skills))
+    strict = configured_strict() if strict is None else bool(strict)
+    exe, version = _usable_scanner(len(skills), strict=strict)
     if not exe:
+        if strict:
+            return {s.name for s in skills}
         return set()
     cache = load_cache()
     print(f"skillscan: SkillSpector {version}, {'static + LLM' if llm else 'static'} analysis of {len(skills)} skill(s)")
-    results, groups, flagged = verdicts(skills, exe, version, llm, cache), {}, []
+    results, groups, flagged = verdicts(skills, exe, version, llm, cache, cache_errors=not strict), {}, []
     days = configured_days() if days is None else days
     for s in skills:
         outcome, label = _outcome(s.name, results[s.name], allow, accept_flagged, cache)
@@ -478,11 +543,16 @@ def gate(skills, act, apply, llm=False, allow=(), choose=lambda items: None, acc
     if flagged:
         for (s, r), outcome in zip(flagged, _resolve_flagged(flagged, act, choose, cache, days)):
             groups.setdefault(outcome, []).append(f"{s.name} ({r.get('score')})")
-    _print_groups(groups, brief, skills[0].parent)
-    blocked = {label.split(" (")[0] for label in groups.get("quarantined", [])}
+    _print_groups(groups, brief, skills[0].parent, strict=strict)
+    blocked = _group_names(groups, "quarantined")
     if blocked:
         print(f"skillscan: {len(blocked)} skill(s) quarantined: {', '.join(sorted(blocked))}; "
               f"restore one with `{P.command_hint('quarantine restore <name>')}`")
+    if strict:
+        extra = _group_names(groups, "unasked", "failed", "unknown")
+        if extra:
+            print(f"[WARN] skillscan: strict mode - blocking {len(extra)} skill(s): {', '.join(sorted(extra))}")
+            blocked |= extra
     if apply:
         save_cache(cache)
     return blocked

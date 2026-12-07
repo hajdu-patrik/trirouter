@@ -32,11 +32,13 @@ def read_skill(entry):
         return f"(refused to read {raw_path!r}: outside known skill roots)"
     try:
         root = Path(raw_path).resolve(strict=True)
+        if not catalog.known_resolved_path(root):
+            return f"(refused to read {raw_path!r}: symlink escapes known skill roots)"
         skill_md = (root / "SKILL.md").resolve(strict=True)
         if not skill_md.is_relative_to(root):
             return f"(refused to read {raw_path}/SKILL.md: symlink escapes skill folder)"
         text = skill_md.read_text(encoding="utf-8", errors="replace")
-    except OSError as exc:
+    except (OSError, RuntimeError) as exc:
         return f"(could not read {raw_path}/SKILL.md: {exc})"
     return text[:MAX_SKILL_CHARS] + ("\n...[truncated]" if len(text) > MAX_SKILL_CHARS else "")
 
@@ -44,7 +46,7 @@ def read_skill(entry):
 def tool_route_prompt(args):
     prompt = str(args.get("prompt", "")).strip()
     provider = args.get("provider") or "claude-chat"
-    if provider not in VALID_PROVIDERS:
+    if not isinstance(provider, str) or provider not in VALID_PROVIDERS:
         return f"Unknown provider {provider!r} (expected one of {', '.join(sorted(VALID_PROVIDERS))}).", True
     if not prompt:
         return "Empty prompt - nothing to route.", True
