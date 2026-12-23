@@ -1,6 +1,5 @@
 """The hook never fails the host tool: damaged state heals, bad settings and payload types are tolerated, the shim exits
 0, logs rotate and are owner-only, nested cli-bridge runs are not routed twice."""
-import io
 import json
 import os
 import stat
@@ -11,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from hook_helpers import hook_text
 from trirouter import catalog, core, hooks, integrations, platforms as P, queue_state, store
 
 PAYLOAD = {"prompt": "Refactor the payment service so every external call is retried", "session_id": "s1", "cwd": "/w"}
@@ -27,10 +27,7 @@ def isolated(tmp_path, monkeypatch):
 
 
 def run_main(monkeypatch, capsys, event, payload, provider="claude"):
-    raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
-    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(raw)))
-    assert hooks.main([provider, event]) == 0
-    return capsys.readouterr().out.strip()
+    return hook_text(monkeypatch, capsys, provider, event, payload)
 
 
 def log_entries(tmp_path):

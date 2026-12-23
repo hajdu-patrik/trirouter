@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Router quality through the full core.route pipeline: `python eval/eval_router.py [csv ...]` on the hu / en / real
-prompt sets and the skill-pick set (skill_prompts.csv against the fixed catalog skill_catalog.json); exits 1 if a
-target (task and tier accuracy, safety recall, reply language, skill pick) is missed."""
+"""Router quality through the full core.route pipeline, `python eval/eval_router.py [csv ...]`: the hu / en / real prompt
+sets and the skill picks; exits 1 if a target (task, tier, safety recall, reply language, skill pick) is missed."""
 import csv
 import operator
 import os

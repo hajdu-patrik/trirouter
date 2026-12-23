@@ -71,6 +71,15 @@ def test_release_never_removes_the_lock_of_a_taker_that_arrives_mid_release(tmp_
     assert list(tmp_path.iterdir()) == []
 
 
+def test_taking_and_releasing_a_lock_never_reads_it_back(tmp_path, monkeypatch):
+    """The first read of a new file waits for the virus scanner, and a hook takes a lock several times per prompt."""
+    lock = store.FileLock(tmp_path / "x.lock", stale_s=10)
+    monkeypatch.setattr(store.Path, "read_text", lambda *a, **k: pytest.fail("the lock file was read"))
+    assert lock.acquire()
+    lock.release()
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_release_of_a_lock_that_is_already_gone_does_nothing(tmp_path):
     path = tmp_path / "x.lock"
     lock = store.FileLock(path, stale_s=10)

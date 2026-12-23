@@ -1,14 +1,13 @@
 """The daily model discovery: new models are added, retired ones removed, a check that cannot run changes nothing,
 policies hold, throttle and lock work, hooks never fail. Every CLI call is faked."""
-import io
 import json
 import os
 import subprocess
-import sys
 import time
 
 import pytest
 
+from hook_helpers import hook_text
 from trirouter import cli, core, discovery as D, doctor, hooks, platforms as P, sync
 
 SPAWN = P.spawn_detached  # the real one: conftest replaces it with a no-op for every test
@@ -437,9 +436,7 @@ def test_hooks_survive_a_broken_discovery(spawned, monkeypatch, capsys):
     monkeypatch.setattr(D, "maybe_start", boom)
     monkeypatch.setattr(D, "pending_note", boom)
     hooks.session_start_output("claude", b"{}")
-    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b'{"session_id": "x"}')))
-    assert hooks.main(["claude", "SessionStart"]) == 0
-    assert capsys.readouterr().out == ""
+    assert hook_text(monkeypatch, capsys, "claude", "SessionStart", {"session_id": "x"}) == ""
 
 
 def test_maybe_start_with_an_unusable_state_folder_returns_false(spawned, monkeypatch, tmp_path):
@@ -470,7 +467,7 @@ class Popen:
 @pytest.fixture
 def popen(monkeypatch):
     Popen.calls, Popen.refuse_breakaway = [], False
-    monkeypatch.setattr(P.subprocess, "Popen", Popen)
+    monkeypatch.setattr(subprocess, "Popen", Popen)
     return Popen
 
 
@@ -494,7 +491,7 @@ def test_spawn_detached_on_windows_falls_back_when_the_job_forbids_breakaway(pop
 
 
 def test_spawn_detached_reports_failure(monkeypatch):
-    monkeypatch.setattr(P.subprocess, "Popen", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("x")))
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("x")))
     for windows in (False, True):
         monkeypatch.setattr(P, "IS_WINDOWS", windows)
         assert SPAWN(["missing"]) is False

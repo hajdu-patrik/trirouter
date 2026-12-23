@@ -45,14 +45,10 @@ def guarded(default):
             try:
                 return fn(*args, **kwargs)
             except Exception as exc:  # noqa: BLE001
-                log({"ts": _now(), "error": f"{fn.__name__}: {type(exc).__name__}: {exc}"[:200]})
+                log({"ts": P.timestamp(), "error": f"{fn.__name__}: {type(exc).__name__}: {exc}"[:200]})
                 return default
         return run
     return wrap
-
-
-def _now():
-    return time.strftime("%Y-%m-%dT%H:%M:%S")
 
 
 def _short_hash(value):
@@ -173,7 +169,7 @@ def subagent_start_output(provider, raw):
     payload = _json_object(raw, {})
     if not _text(payload.get("agent_type")):
         return ""
-    log({"ts": _now(), "provider": provider, "session": _short_hash(_session_id(payload)),
+    log({"ts": P.timestamp(), "provider": provider, "session": _short_hash(_session_id(payload)),
          "prompt_id": payload.get("prompt_id"), "agent_type": payload["agent_type"]}, SUBAGENT_LOG)
     return ""
 
@@ -205,7 +201,7 @@ def welcome_line(payload):
     """What a new session shows the user, or ''. Only a real start: not a resume, /clear or compaction."""
     if payload.get("source") != "startup" or os.environ.get("ROUTER_WELCOME") == "0" or os.environ.get(NESTED_ENV):
         return ""
-    label = core.JEV_LABELS.get(core.jev_access(core.user_config())[0]) or "built-in local model"
+    label = core.jev_label(core.user_config())
     return f"Welcome to trirouter {__version__}: every prompt is routed, decisions by {label}. #norouter skips one."
 
 
@@ -250,7 +246,7 @@ def prompt_output(provider, hook_event_name, raw):
     prompt, payload, turn_key = extract_prompt(raw, provider)
     if prompt is None:
         if payload is None:
-            log({"ts": _now(), "provider": provider, "error": "stdin: not a JSON object",
+            log({"ts": P.timestamp(), "provider": provider, "error": "stdin: not a JSON object",
                  "stdin_head": redact(raw[:2000].decode("utf-8", "replace"))[:80]})
         return ""
     low = prompt.lstrip().lower()
@@ -275,7 +271,7 @@ def route_and_log(prompt, provider, payload, cwd, queue):
     session, other sessions in the folder) and whether the safety check fired."""
     t0 = time.perf_counter()
     session_id = _session_id(payload)
-    entry = {"ts": _now(), "provider": provider, "cwd": cwd,
+    entry = {"ts": P.timestamp(), "provider": provider, "cwd": cwd,
              "sha": _short_hash(prompt), "session": _short_hash(session_id), "prompt_id": payload.get("prompt_id"),
              "prompt": redact(prompt) if os.environ.get("ROUTER_LOG_PROMPTS") == "1" else redact(prompt)[:200]}
     try:
@@ -519,7 +515,7 @@ def agent_guard(payload):
     if verdict is None:
         return None  # no router decision for this prompt (not routed, #norouter, expired)
     effort = _effort(payload)
-    record = {"ts": _now(), "session": _short_hash(_session_id(payload)), "prompt_id": prompt_id,
+    record = {"ts": P.timestamp(), "session": _short_hash(_session_id(payload)), "prompt_id": prompt_id,
               "agent_type": agent_type, "budget": entry.get("budget"), "calls": entry.get("calls"),
               **({"effort": effort} if effort else {})}
     if verdict in ("deny", "hard_deny"):
@@ -555,7 +551,7 @@ def subagent_model_record(payload):
     the payload or in tool_response."""
     tool_input = _tool_input(payload)
     response = payload.get("tool_response") if isinstance(payload.get("tool_response"), dict) else {}
-    record = {"ts": _now(), "provider": "claude", "event": "PostToolUse", "session": _short_hash(_session_id(payload)),
+    record = {"ts": P.timestamp(), "provider": "claude", "event": "PostToolUse", "session": _short_hash(_session_id(payload)),
               "prompt_id": _text(payload.get("prompt_id")), "agent_type": _agent_type(tool_input),
               "requested_model": _text(tool_input.get("model")),
               "resolved_model": _text(payload.get("resolvedModel")) or _text(response.get("resolvedModel")),

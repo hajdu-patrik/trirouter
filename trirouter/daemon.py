@@ -64,14 +64,6 @@ def token(create=True):
     return state["token"]
 
 
-def rotate_token():
-    """Replaces the daemon's shared token in state/daemon.json with a fresh secret and returns it."""
-    state = read_state()
-    state["token"] = secrets.token_urlsafe(32)
-    _write_state(state)
-    return state["token"]
-
-
 def configured_port():
     """config.json daemon.port, else DEFAULT_PORT."""
     try:
@@ -86,7 +78,7 @@ transport = core.hook_transport
 
 def log(message):
     """One line in logs/daemon.log (never a prompt, never the token); bounded, never raises."""
-    P.append_line(log_file(), f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {message}", max_bytes=LOG_MAX)
+    P.append_line(log_file(), f"{P.timestamp()} {message}", max_bytes=LOG_MAX)
 
 
 def _safe_log_path(path, status):
@@ -380,7 +372,7 @@ def serve(port=None, idle_s=IDLE_EXIT_S):
         log(f"cannot listen on {HOST}:{port}: {exc}")
         return 1
     state = read_state()
-    state.update(pid=os.getpid(), port=server.server_port, started=time.strftime("%Y-%m-%dT%H:%M:%S"),
+    state.update(pid=os.getpid(), port=server.server_port, started=P.timestamp(),
                  version=__version__)
     _write_state(state)
     log(f"started: pid {os.getpid()}, {HOST}:{server.server_port}, version {__version__}")

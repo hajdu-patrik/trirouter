@@ -1,28 +1,18 @@
 """Continuation of the previous decision, pasted blocks, subagent hand-backs and the new Claude events."""
 import io
 import json
-import sys
 
 import pytest
 
-from trirouter import core, hooks as run_hook, queue_state
+from hook_helpers import hook_json
+from trirouter import core, queue_state
 
-
-@pytest.fixture(autouse=True)
-def isolated(tmp_path, monkeypatch):
-    monkeypatch.setattr(run_hook, "LOG_FILE", tmp_path / "routing.jsonl")
-    monkeypatch.setattr(run_hook, "SUBAGENT_LOG", tmp_path / "subagents.jsonl")
-    monkeypatch.setattr(core, "STATE_DIR", tmp_path)
-    monkeypatch.setattr(core, "BACKEND", "local")
-    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
-    return tmp_path
+pytestmark = pytest.mark.usefixtures("hook_state")
 
 
 def hook(monkeypatch, capsys, event, payload, provider="claude"):
-    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode("utf-8"))))
-    assert run_hook.main([provider, event]) == 0
-    out = capsys.readouterr().out.strip()
-    return json.loads(out)["hookSpecificOutput"]["additionalContext"] if out else ""
+    out = hook_json(monkeypatch, capsys, provider, event, payload)
+    return out["hookSpecificOutput"]["additionalContext"] if out else ""
 
 
 def last_log(tmp_path, name="routing.jsonl"):

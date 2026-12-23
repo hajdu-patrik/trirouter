@@ -420,11 +420,10 @@ def test_ask_cli_prompt_limits_sensitive_paths_nulls_and_plain_word(tmp_path):
 
 def test_powershell_quoting_neutralizes_smart_quotes_and_rejects_bad_python_path(monkeypatch):
     smart = ("\u2018", "\u2019", "\u201a", "\u201b")
-    for fn in (remote._psq, completion._pq):
-        for ch in smart:
-            quoted = fn(f"a{ch}b")
-            assert ch not in quoted
-            assert f"[char]0x{ord(ch):04x}" in quoted
+    for ch in smart:
+        assert P.ps_quote(f"a{ch}b") == f"('a' + [char]0x{ord(ch):04x} + 'b')"
+        assert P.ps_quote(ch) == f"('' + [char]0x{ord(ch):04x})"
+    assert P.ps_quote("it's\x00") == "'it''s'" and P.ps_quote("") == "''"
 
     monkeypatch.setattr(P, "IS_WINDOWS", True)
     for bad in ("C:\\py\nthon.exe", "C:\\py\x00thon.exe"):

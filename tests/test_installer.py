@@ -1,5 +1,4 @@
 """Tests for the queue protection, user config and the cross-platform installer pieces."""
-import io
 import json
 import os
 import sys
@@ -7,7 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from trirouter import cli, core, hooks as run_hook, integrations as install_hooks, platforms as P, queue_state
+from hook_helpers import hook_json as hook
+from trirouter import cli, core, integrations as install_hooks, platforms as P, queue_state
+
+pytestmark = pytest.mark.usefixtures("hook_state")
 
 
 @pytest.mark.parametrize("cmd", ["python C:/Users/x/.trirouter/bin/run_hook.py claude UserPromptSubmit",
@@ -15,23 +17,6 @@ from trirouter import cli, core, hooks as run_hook, integrations as install_hook
 def test_our_hook_commands_are_recognized_and_foreign_ones_are_not(cmd):
     assert install_hooks.is_router_cmd(cmd)
     assert not install_hooks.is_router_cmd("python /opt/other/hook.py") and not install_hooks.is_router_cmd("")
-
-
-@pytest.fixture(autouse=True)
-def isolated(tmp_path, monkeypatch):
-    monkeypatch.setattr(run_hook, "LOG_FILE", tmp_path / "routing.jsonl")
-    monkeypatch.setattr(run_hook, "SUBAGENT_LOG", tmp_path / "subagents.jsonl")
-    monkeypatch.setattr(core, "STATE_DIR", tmp_path)
-    monkeypatch.setattr(core, "BACKEND", "local")
-    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
-    return tmp_path
-
-
-def hook(monkeypatch, capsys, provider, event, payload):
-    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode("utf-8"))))
-    assert run_hook.main([provider, event]) == 0
-    out = capsys.readouterr().out.strip()
-    return json.loads(out) if out else None
 
 
 def ctx(out):

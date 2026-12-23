@@ -1,7 +1,7 @@
 :root {
   --teal-700: #0e5f59; --teal-600: #12796f; --teal-500: #1a978a; --teal-300: #7fd8cb;
   --bg: #18171a; --bg-elev: #211f23; --side: #121113; --text: #ecebee; --muted: #9d99a2; --border: #322f35;
-  --user: #2b282e; --code: #121113; --warn: #f0b45a;
+  --user: #2b282e; --warn: #f0b45a;
   --accent: var(--teal-600); --accent-hover: var(--teal-500); --accent-text: var(--teal-300);
   --shadow: 0 24px 60px rgba(0, 0, 0, .45);
   --ease: cubic-bezier(.2, .8, .2, 1);

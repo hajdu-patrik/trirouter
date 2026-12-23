@@ -5,7 +5,6 @@ import json
 import math
 import os
 import re
-import time
 from pathlib import Path, PurePath
 
 from . import lang, platforms as P
@@ -13,7 +12,7 @@ from . import lang, platforms as P
 HOME = P.HOME
 HUB = Path(os.environ.get("JEV_SKILLS_HUB", str(HOME / ".skills")))
 CATALOG = HUB / "catalog.json"
-PROVIDERS = ["claude", "codex", "antigravity"]
+PROVIDERS = P.PROVIDER_NAMES
 BUNDLED = Path(__file__).resolve().parent / "skills"  # skills shipped with trirouter: never catalog-only
 # A skill name is written into the model's context verbatim: a plain identifier, optionally "<vendor>:<name>".
 NAME_RE = re.compile(r"[\w:.-]{1,80}")
@@ -234,7 +233,7 @@ def write_catalog(items=None, catalog_only=None):
     HUB.mkdir(parents=True, exist_ok=True)
     if P.read_json(CATALOG, {}, kind=dict).get("skills") == items:
         return items  # unchanged: keep the file and its timestamp
-    P.atomic_write(CATALOG, json.dumps({"generated": time.strftime("%Y-%m-%dT%H:%M:%S"), "skills": items},
+    P.atomic_write(CATALOG, json.dumps({"generated": P.timestamp(), "skills": items},
                                        indent=1, ensure_ascii=False))
     return items
 
@@ -362,7 +361,7 @@ def prefilter(prompt, catalog, n=8, min_score=1.5):
             name_hit = True
         if score >= min_score:
             # evidence strength: the local classifier commits to a skill only on a name hit
-            scored.append((round(score, 2), dict(s, _hits=hits, _name_hit=name_hit)))
+            scored.append((round(score, 2), dict(s, _name_hit=name_hit)))
     scored.sort(key=lambda x: -x[0])
     return scored[:n]
 

@@ -1,8 +1,8 @@
 """`trirouter sync` updates what is generated from the sources: docs/cli.md and the pre-commit hook (checkout), tab
 completion, worker agents, the skill catalog. `--check` exits 1 when stale; `--pre-commit` is the git hook."""
 import contextlib
+import importlib.util
 import io
-import subprocess
 import sys
 
 from . import catalog, completion, hub, manual, platforms as P
@@ -177,6 +177,7 @@ def _stage_docs(say, files):
 
 
 def _run(label, argv, say):
+    import subprocess
     say(f"\n{label}: {' '.join(argv[1:])}")
     sys.stdout.flush()
     try:
@@ -186,9 +187,33 @@ def _run(label, argv, say):
         return False
 
 
+def _run_tests(say):
+    """Runs every test file in its own pytest process, P.WORKERS at a time, and shows the output of the failing ones."""
+    if not importlib.util.find_spec("pytest"):
+        say("\n  [!!]  pytest is not installed: python -m pip install -e .[dev]")
+        return False
+
+    import subprocess
+    from concurrent.futures import ThreadPoolExecutor
+
+    def run(path):
+        return path, subprocess.run([sys.executable, "-m", "pytest", str(path), "-q", "-p", "no:cacheprovider"], cwd=REPO,
+                                    capture_output=True, text=True, encoding="utf-8", errors="replace")
+    files = sorted((REPO / "tests").glob("test_*.py"))
+    say(f"\nTests: {len(files)} files, {P.WORKERS} at a time")
+    failed = []
+    with ThreadPoolExecutor(P.WORKERS) as pool:
+        for path, done in pool.map(run, files):
+            if done.returncode:
+                failed.append(path.name)
+                say(f"\n{(done.stdout + done.stderr).strip()}")
+    say(f"  failed: {', '.join(failed)}" if failed else "  all passed")
+    return not failed
+
+
 def pre_commit(say=print, run_tests=True):
     """0 when the commit may go ahead."""
-    say("trirouter pre-commit: sync, tests, evaluation (skip once: git commit --no-verify)")
+    say("trirouter pre-commit: sync, lint, tests, evaluation (skip once: git commit --no-verify)")
     show(items(apply=True), True, say)
     files = staged()
     ok = _stage_docs(say, files)
@@ -199,7 +224,10 @@ def pre_commit(say=print, run_tests=True):
         return 1
     if not run_tests:
         return 0
-    if not _run("Tests", [sys.executable, "-m", "pytest", "tests", "-q"], say):
+    if not _run("Lint", [sys.executable, "-m", "pyflakes", "trirouter", "tests", "eval", "install.py"], say):
+        say("\nCommit stopped: pyflakes found something.")
+        return 1
+    if not _run_tests(say):
         say("\nCommit stopped: the tests failed.")
         return 1
     if any(f.startswith(ROUTING_PATHS) for f in files):

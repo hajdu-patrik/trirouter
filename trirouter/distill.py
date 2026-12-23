@@ -1,6 +1,5 @@
-"""A small local model (Naive Bayes over word and char n-grams) distilled from JEV's answers in the routing log, so most
-prompts need no network call; it skips JEV only above a threshold calibrated by cross-validation on the whole decision
-(tier, effort, web-search note)."""
+"""A small local model (Naive Bayes over word and char n-grams) distilled from JEV's answers in the routing log: it skips
+the JEV call only above a threshold cross-validated on the whole decision (tier, effort, web-search note)."""
 import csv
 import hashlib
 import json
@@ -429,7 +428,7 @@ def train(apply=True, log=None, files=None, now=None):
     size, sha = log_fingerprint(log)
     table, default = claude_table(), default_tier()
     efforts = effort_table(table, default)
-    report = {"trained_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now or time.time())),
+    report = {"trained_at": platforms.timestamp(now),
               "n_user": len(user), "n_base": len(base), "n_entries": sum(entries.values()),
               "enabled": False, "threshold": None, "reason": "", "applied": False, "conf_mode": CONF_MODES[0],
               "log": {"size": size, "sha": sha}, "classes": {}, "model_bytes": 0}
@@ -558,9 +557,8 @@ def count_new_jev(path, saved):
 
 
 def maybe_retrain(now=None, force=False):
-    """Daily background job: trains when RETRAIN_MIN_NEW new JEV entries arrived since the saved model (or there is
-    none, or the route table changed); at most once a day, unless the saved file is of an older version or unreadable.
-    -> the report, else None. Never raises."""
+    """Trains when the log has RETRAIN_MIN_NEW new JEV entries, there is no usable model or the route table changed; checks
+    once a day at most, unless the saved file cannot be used. -> the report, else None. Never raises."""
     try:
         if disabled_by_env():
             return None

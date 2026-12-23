@@ -87,7 +87,7 @@ def test_new_skills_are_scanned_in_parallel_and_reported_once_per_outcome(tmp_pa
             running[0] -= 1
         return dict(REPORTS["risky"], llm_available=False)
     monkeypatch.setattr(skillscan, "run_scan", slow)
-    monkeypatch.setattr(skillscan, "WORKERS", 3)
+    monkeypatch.setattr(P, "WORKERS", 3)
     skills = make_skills(tmp_path / ".skills", *(f"s{i}" for i in range(6)))
     assert skillscan.gate(skills, apply_act, apply=True) == set()
     assert peak[0] == 3

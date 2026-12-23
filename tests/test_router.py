@@ -1,10 +1,9 @@
-import io
 import json
-import sys
 from pathlib import Path
 
 import pytest
 
+from hook_helpers import feed_stdin, hook_json as run, hook_text
 from trirouter import catalog as skill_index, core, hooks as run_hook, lang, mcp_server
 
 CATALOG = [
@@ -19,18 +18,11 @@ CATALOG = [
 
 
 @pytest.fixture(autouse=True)
-def isolated(tmp_path, monkeypatch):
-    """No test ever touches the real ~/.trirouter or ~/.skills, and never calls JEV."""
-    monkeypatch.setattr(run_hook, "LOG_FILE", tmp_path / "routing.jsonl")
-    monkeypatch.setattr(run_hook, "SUBAGENT_LOG", tmp_path / "subagents.jsonl")
-    monkeypatch.setattr(core, "STATE_DIR", tmp_path)  # queue state, user config, model overrides
-    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+def fixed_catalog(hook_state, monkeypatch):
     monkeypatch.setattr(skill_index, "load_catalog", lambda: CATALOG)
     monkeypatch.setattr(skill_index, "SOURCES", [(Path("C:/x"), False, skill_index.PROVIDERS, None)])  # the catalog's root
-    monkeypatch.setattr(core, "BACKEND", "local")
     monkeypatch.delenv("ROUTER_MODE", raising=False)
     monkeypatch.delenv("CLAUDE_CODE_REMOTE", raising=False)
-    return tmp_path
 
 
 @pytest.mark.parametrize("text,expected", [
@@ -334,13 +326,6 @@ JEV_ANSWERS = {"task": {"choice": "code", "confidence": 0.95}, "difficulty": {"s
                "long_context": {"noul": 0.1}, "needs_web": {"noul": 0.1}, "destructive": {"noul": 0.05}}
 
 
-def run(monkeypatch, capsys, provider, event, payload):
-    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode("utf-8"))))
-    assert run_hook.main([provider, event]) == 0
-    out = capsys.readouterr().out.strip()
-    return json.loads(out) if out else None
-
-
 @pytest.mark.parametrize("provider", ["claude", "codex"])
 def test_hook_claude_codex_shape(monkeypatch, capsys, provider):
     out = run(monkeypatch, capsys, provider, "UserPromptSubmit", {"prompt": "Write unit tests for the parser"})
@@ -355,13 +340,11 @@ def test_hook_skips(monkeypatch, capsys, prompt):
 
 
 def test_hook_bad_stdin_never_crashes(monkeypatch, capsys):
-    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"\xef\xbb\xbf[1,2]")))
-    assert run_hook.main(["claude", "UserPromptSubmit"]) == 0
-    assert capsys.readouterr().out == ""
+    assert hook_text(monkeypatch, capsys, "claude", "UserPromptSubmit", b"\xef\xbb\xbf[1,2]") == ""
 
 
 def test_hook_cloud_only_is_silent_locally(monkeypatch, capsys):
-    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b'{"prompt": "Write tests"}')))
+    feed_stdin(monkeypatch, b'{"prompt": "Write tests"}')
     assert run_hook.main(["claude", "UserPromptSubmit", "--cloud-only"]) == 0
     assert capsys.readouterr().out == ""
 

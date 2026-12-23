@@ -66,6 +66,17 @@ def isolated_machine(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture
+def hook_state(tmp_path, monkeypatch):
+    """The hook's logs, queue state and user config directly in tmp_path; the local classifier, no JEV key."""
+    from trirouter import core, hooks
+    for name, file in (("LOG_FILE", "routing.jsonl"), ("SUBAGENT_LOG", "subagents.jsonl"), ("GUARD_LOG", "guard.jsonl")):
+        monkeypatch.setattr(hooks, name, tmp_path / file)
+    monkeypatch.setattr(core, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(core, "BACKEND", "local")
+    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+
+
+@pytest.fixture
 def home_paths(tmp_path_factory, monkeypatch):
     """Moves platforms.PATHS under a scratch home and returns them; a path already in pytest's temp root stays put
     (on Linux and macOS that root lies outside HOME, so relative_to(HOME) would fail)."""

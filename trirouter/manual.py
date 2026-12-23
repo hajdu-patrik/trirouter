@@ -1,7 +1,7 @@
 """The command-line manual as data: one source for cliparse, the help pages and docs/cli.md. After editing run
 `trirouter sync` (a test fails when docs/cli.md is stale); `{prog}` is the program name."""
 import textwrap
-from dataclasses import dataclass
+from typing import NamedTuple
 
 from . import platforms as P
 
@@ -11,8 +11,7 @@ DOC_PROG = "trirouter"
 FAMILIES = tuple(P.read_json(P.PKG / "config" / "models.json", {}).get("claude", {}).get("allowed_families") or ())
 
 
-@dataclass(frozen=True)
-class Flag:
+class Flag(NamedTuple):
     long: str
     short: str = ""
     value: str = ""          # metavar; "" for a boolean flag
@@ -26,8 +25,7 @@ class Flag:
     items: tuple = ()        # the names a comma-separated value is made of (completion only)
 
 
-@dataclass(frozen=True)
-class Command:
+class Command(NamedTuple):
     key: str                 # "setup", "quarantine restore"
     summary: str
     synopsis: tuple
@@ -314,10 +312,10 @@ _add(key="sync", summary="Bring everything generated from the sources up to date
          "regenerates docs/cli.md and sets git's core.hooksPath to .githooks (never over your own hooks). The daily "
          "background check refreshes the user-side items by itself.\n\n"
          "The pre-commit hook runs `{prog} sync --pre-commit`: the sync, `git add docs/cli.md`, a CHANGELOG reminder, "
-         "the tests and, when routing code is staged, the evaluation. `git commit --no-verify` skips it once."),
+         "pyflakes, the tests and, when routing code is staged, the evaluation. `git commit --no-verify` skips it once."),
      flags=(Flag("--check", doc="Change nothing; exit 1 when something is out of date (for CI)."),
-            Flag("--pre-commit", doc="What the git pre-commit hook runs: sync, stage docs/cli.md, tests, evaluation. "
-                                     "Only in a trirouter checkout.")),
+            Flag("--pre-commit", doc="What the git pre-commit hook runs: sync, stage docs/cli.md, pyflakes, tests, "
+                                     "evaluation. Only in a trirouter checkout.")),
      changes="Changes files; preview with --check",
      examples=(("{prog} sync", "after a pull or a change"), ("{prog} sync --check", "is anything out of date?"),
                ("{prog} sync --pre-commit", "the checks the git hook runs, by hand")),

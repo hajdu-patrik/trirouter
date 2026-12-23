@@ -142,7 +142,7 @@ The other knobs (`ROUTER_MIN_CONFIDENCE`, `ROUTER_QUEUE_TTL_MIN`, `ROUTER_QUEUE_
 
 ```
 trirouter/        the package: core.py (router), hooks.py, cli.py + manual.py, hub.py (skills, agents), ...
-trirouter/config/ models.json, routes.json, targets.json          tests/   pytest suite (~90 s)
+trirouter/config/ models.json, routes.json, targets.json          tests/   pytest suite
 eval/             labelled prompt sets + eval_router.py            docs/    guides, generated cli.md
 ```
 

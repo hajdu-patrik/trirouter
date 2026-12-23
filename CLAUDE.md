@@ -58,8 +58,8 @@ state belongs in `~/.trirouter/`, never in the repo. Module notes and traps: `tr
 ## Checks before committing
 
 The git pre-commit hook (`.githooks/pre-commit`, enabled by the first `python -m trirouter sync`) runs
-`sync --pre-commit` = sync + stage docs/cli.md + tests + the routing evaluation when routing code is staged; up to
-~2.5 minutes, so give `git commit` a 10-minute Bash timeout. By hand:
+`sync --pre-commit` = sync + stage docs/cli.md + pyflakes + tests (the files side by side) + the routing evaluation when
+routing code is staged; about a minute, more on a slow machine, so give `git commit` a 10-minute Bash timeout. By hand:
 
 ```bash
 python -m trirouter sync --pre-commit   # or the pieces:

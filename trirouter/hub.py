@@ -4,7 +4,6 @@ import itertools
 import json
 import os
 import re
-import shutil
 from pathlib import Path
 
 from . import catalog, platforms as P, skillscan
@@ -123,6 +122,7 @@ def migrate_plan():
 
 
 def cmd_migrate():
+    import shutil
     movable, skipped = migrate_plan()
     for reason in skipped:
         print(f"[SKIP] {reason}")

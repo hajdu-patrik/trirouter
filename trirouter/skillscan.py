@@ -3,13 +3,10 @@ linked; flagged ones go into one question, the chosen move to ~/.trirouter/quara
 import hashlib
 import json
 import os
-import shutil
 import stat
 import sys
-import tempfile
 import time
 from datetime import datetime, timedelta, timezone
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from . import catalog, platforms as P
@@ -21,10 +18,10 @@ CACHE = STATE / "state" / "skillscan.json"
 CONFIG = STATE / "config.json"
 DEFAULT_DAYS = 3  # quarantine retention; 0 = never purge
 EXE = "skillspector"
-INSTALL_HINT = "uv tool install git+https://github.com/NVIDIA/skillspector.git@v2.12.0"
+SOURCE = "git+https://github.com/NVIDIA/skillspector.git@v2.12.0"
+INSTALL_HINT = f"uv tool install {SOURCE}"
 SAFE, CAUTION, BLOCK = "SAFE", "CAUTION", "DO_NOT_INSTALL"
 TIMEOUT_S = {False: 600, True: 1800}  # static / with LLM analysis; large skills take minutes
-WORKERS = max(1, min(8, (os.cpu_count() or 2) // 2))  # parallel scans; each one is a CPU-bound process
 _GIT_SKIP = frozenset({"objects", "logs", "refs"})
 
 
@@ -35,7 +32,7 @@ def find_scanner():
 UV_TOOL_HINT = ("SkillSpector's uv tool folder is probably not visible to this Python (a packaged Python on "
                 "Windows virtualizes %APPDATA%). Reinstall it outside AppData: set UV_TOOL_DIR to e.g. "
                 r"%USERPROFILE%\.local\share\uv\tools and run "
-                "`uv tool install --force git+https://github.com/NVIDIA/skillspector.git@v2.12.0` "
+                f"`uv tool install --force {SOURCE}` "
                 "(`uv tool upgrade` then needs the same UV_TOOL_DIR).")
 
 
@@ -114,6 +111,7 @@ def scan_command(exe, skill_dir, report, llm):
 
 def run_scan(exe, skill_dir, llm):
     """{recommendation, score, max_severity, llm_available}, or {error}. The JSON decides, not the exit code."""
+    import tempfile
     fd, report = tempfile.mkstemp(prefix="skillscan-", suffix=".json")
     os.close(fd)
     try:
@@ -156,7 +154,7 @@ def _progress(done, total):
 
 def verdicts(skills, exe, version, llm, cache, cache_errors=True):
     """{name: result}, cached per content hash, scanner version and scan mode (failed scans too unless
-    `cache_errors` is False). Each scan is its own process, so new or changed skills run WORKERS at a time."""
+    `cache_errors` is False). Each scan is its own process, so new or changed skills run P.WORKERS at a time."""
     out, todo = {}, []
     for s in skills:
         key = f"{fingerprint(s)}:{version}:{'llm' if llm else 'static'}"
@@ -167,7 +165,8 @@ def verdicts(skills, exe, version, llm, cache, cache_errors=True):
             todo.append((s, key))
     if not todo:
         return out
-    workers = max(1, min(WORKERS, len(todo)))
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    workers = min(P.WORKERS, len(todo))
     print(f"skillscan: scanning {len(todo)} new or changed skill(s), {workers} at a time", flush=True)
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -215,7 +214,7 @@ def configured_strict(cfg=None):
     """`skillscan.strict` of config.json (or of a parsed `cfg`); never raises."""
     try:
         if cfg is None:
-            cfg = P.read_config(None if CONFIG == STATE / "config.json" else CONFIG)
+            cfg = P.read_config(CONFIG)
         return bool((cfg.get("skillscan") or {}).get("strict"))
     except (AttributeError, TypeError):
         return False
@@ -240,6 +239,7 @@ def write_sidecar(entry, name, risk, max_severity, quarantined_at, days):
 
 
 def _move_to_quarantine(skill, dest, risk, max_severity, days):
+    import shutil
     QUARANTINE.mkdir(parents=True, exist_ok=True)
     shutil.move(str(skill), str(dest))
     write_sidecar(dest, Path(skill).name, risk, max_severity, utcnow(), days)
@@ -309,6 +309,7 @@ def _unlink_inner_links(root):
 
 
 def _delete_entry(entry):
+    import shutil
     if not inside_quarantine(entry):
         raise OSError(f"refusing to delete {entry}: not a plain entry of the quarantine folder")
     entry = Path(entry)
@@ -378,6 +379,7 @@ def find_copies(name):
 def restore(names, hub, act):
     """Moves the newest quarantined copy of each name back to hub/<name> (unless that name is taken).
     Returns (restored names, problems)."""
+    import shutil
     restored, problems = [], []
     for name in names:
         copies = find_copies(name)

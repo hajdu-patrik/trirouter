@@ -189,9 +189,8 @@ def _strip_router(groups):
 
 
 HOOK_EVENTS = {
-    # Stop, StopFailure, SessionEnd release the queue; SubagentStart logs the delegate; SessionStart starts the daemon
-    # and the daily checks; PostModelSwitch records the model; PreToolUse (Agent tool) guards the subagent budget,
-    # PostToolUse (Agent tool) logs the model the subagent really used
+    # Stop, StopFailure and SessionEnd release the queue; SessionStart starts the daemon and the daily checks;
+    # PreToolUse guards the subagent budget, PostToolUse logs the model the subagent really used
     "claude": ("UserPromptSubmit", "Stop", "StopFailure", "SessionEnd", "SubagentStart", "SessionStart",
                "PostModelSwitch", "PreToolUse", "PostToolUse"),
     "codex": ("UserPromptSubmit", "Stop"),
@@ -415,6 +414,8 @@ def claude_desktop_mcp(w, uninstall=False):
     if w.changes > before and P.app_running("Claude"):
         print("[!!]  The Claude desktop app is running: quit it completely (tray icon > Quit) and reopen it, "
               "or it overwrites this change")
+
+
 def install_shims(w):
     w.write(SHIM_HOOK, shim("trirouter.hooks", hook=True), "hook shim")
     w.write(SHIM_MCP, shim("trirouter.mcp_server"), "MCP shim")

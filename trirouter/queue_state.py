@@ -73,8 +73,9 @@ def on_stop(state_dir, provider, session_id):
         INFLIGHT.pop(state_dir, _key(provider, session_id))
 
 
-LAST_KEYS = ("task", "task_conf", "level", "primary", "verify", "skill", "skill_path", "skill_native", "effort",
-             "model", "extra_agents", "lang", "target_agent")
+CONTINUED_KEYS = ("task", "task_conf", "level", "primary", "verify", "skill", "skill_path", "skill_native", "effort",
+                  "model", "extra_agents")
+LAST_KEYS = (*CONTINUED_KEYS, "lang", "target_agent")
 LAST = store.Store("last_decision", ttl=_minutes("ROUTER_CONTINUATION_TTL_MIN", 180))
 
 

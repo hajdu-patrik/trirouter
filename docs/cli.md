@@ -436,12 +436,12 @@ trirouter sync --pre-commit
 
 Run after a pull or a change: refreshes the installed tab-completion scripts (profiles untouched), the worker agents of the tools that have generated ones and the skill catalog, and in a trirouter checkout regenerates docs/cli.md and sets git's core.hooksPath to .githooks (never over your own hooks). The daily background check refreshes the user-side items by itself.
 
-The pre-commit hook runs `trirouter sync --pre-commit`: the sync, `git add docs/cli.md`, a CHANGELOG reminder, the tests and, when routing code is staged, the evaluation. `git commit --no-verify` skips it once.
+The pre-commit hook runs `trirouter sync --pre-commit`: the sync, `git add docs/cli.md`, a CHANGELOG reminder, pyflakes, the tests and, when routing code is staged, the evaluation. `git commit --no-verify` skips it once.
 
 | Flag | Value | Default | Remembered | Description |
 | --- | --- | --- | --- | --- |
 | `--check` | - | off | no | Change nothing; exit 1 when something is out of date (for CI). |
-| `--pre-commit` | - | off | no | What the git pre-commit hook runs: sync, stage docs/cli.md, tests, evaluation. Only in a trirouter checkout. |
+| `--pre-commit` | - | off | no | What the git pre-commit hook runs: sync, stage docs/cli.md, pyflakes, tests, evaluation. Only in a trirouter checkout. |
 
 **Changes:** Changes files; preview with --check.
 

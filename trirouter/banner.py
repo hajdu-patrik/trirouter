@@ -1,6 +1,5 @@
 """The startup banner. Art and color only on a real terminal: pipes, logs and scripts keep their plain output."""
 import os
-import shutil
 import sys
 
 from . import __version__, platforms as P
@@ -29,7 +28,10 @@ def render(status="", stream=None):
     stream = stream or sys.stdout
     info = [line for line in (f"Welcome to trirouter {__version__}: {TAGLINE}", status) if line]
     text = "\n".join(ART + tuple(info))
-    if not P.is_terminal(stream) or shutil.get_terminal_size().columns <= len(ART[0]):
+    if not P.is_terminal(stream):
+        return ""
+    import shutil
+    if shutil.get_terminal_size().columns <= len(ART[0]):
         return ""
     try:
         text.encode(stream.encoding or "ascii")

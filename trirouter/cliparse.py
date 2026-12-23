@@ -1,8 +1,5 @@
 """Argument parsing against manual.py: an unknown or misplaced flag, a value flag without a value or a boolean flag
 given one is a usage error (exit 2) with a "did you mean" hint. `route` is parsed in cli."""
-import difflib
-from dataclasses import dataclass, field
-
 from . import manual
 
 
@@ -15,12 +12,15 @@ class UsageError(Exception):
         self.hint = hint
 
 
-@dataclass
 class Invocation:
-    kind: str                  # "run" | "help" | "overview" | "version" (--version)
-    key: str = ""              # command key ("skills", "quarantine restore"), the page for kind == "help"
-    flags: dict = field(default_factory=dict)
-    positional: list = field(default_factory=list)
+    """kind: "run" | "help" | "overview" | "version"; key: the command key ("quarantine restore") or the help page."""
+    def __init__(self, kind, key="", flags=None, positional=None):
+        self.kind, self.key, self.flags, self.positional = kind, key, flags or {}, positional or []
+
+
+def _closest(name, options):
+    import difflib
+    return difflib.get_close_matches(name, options, n=1, cutoff=0.5)
 
 
 def _value_error(f, text, cmd):
@@ -46,7 +46,7 @@ def _unknown(name, cmd, prog):
     if removed:
         return UsageError(f"{cmd.key}: {removed.replace('{prog}', prog)}", f"Run `{prog} help {cmd.key}` for the options.")
     own = [f.long for f in manual.all_flags(cmd)]
-    near = difflib.get_close_matches(name, own, n=1, cutoff=0.5)
+    near = _closest(name, own)
     elsewhere = sorted({c.key for c in manual.COMMANDS.values() if name in (f.long for f in c.flags)})
     msg = f"{cmd.key}: unknown option {name}" if not elsewhere else f"{cmd.key}: option {name} does not apply here"
     hints = []
@@ -150,7 +150,7 @@ def _first_word(args, cmd):
 
 
 def suggest(word, choices):
-    near = difflib.get_close_matches(word, list(choices), n=1, cutoff=0.5)
+    near = _closest(word, list(choices))
     return f"did you mean {near[0]}?" if near else ""
 
 

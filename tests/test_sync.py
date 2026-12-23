@@ -175,7 +175,6 @@ def test_a_failing_item_is_reported_under_its_label_not_raised(user_home, monkey
     assert lines["worker agents"][0] and lines["worker agents"][1].startswith("failed: ZeroDivisionError")
 
 
-
 def test_pre_commit_stages_the_regenerated_reference(checkout, user_home):
     (checkout / "trirouter" / "core.py").write_text("x = 1\n", encoding="utf-8")
     git(checkout, "add", "trirouter/core.py")
@@ -211,16 +210,33 @@ def test_a_partly_staged_manual_stops_the_commit(checkout, user_home):
 def test_pre_commit_runs_the_tests_and_the_evaluation_only_for_routing_code(checkout, user_home, monkeypatch):
     ran = []
     monkeypatch.setattr(sync, "_run", lambda label, argv, say: ran.append(label) or True)
+    monkeypatch.setattr(sync, "_run_tests", lambda say: ran.append("Tests") or True)
     (checkout / "CHANGELOG.md").write_text("x\n", encoding="utf-8")
     git(checkout, "add", "CHANGELOG.md")
-    assert sync.pre_commit(lambda m: None) == 0 and ran == ["Tests"]
+    assert sync.pre_commit(lambda m: None) == 0 and ran == ["Lint", "Tests"]
     (checkout / "trirouter" / "config").mkdir()
     (checkout / "trirouter" / "config" / "routes.json").write_text("{}", encoding="utf-8")
     git(checkout, "add", "trirouter/config/routes.json")
     ran.clear()
-    assert sync.pre_commit(lambda m: None) == 0 and ran == ["Tests", "Routing evaluation"]
-    monkeypatch.setattr(sync, "_run", lambda label, argv, say: label != "Tests")
+    assert sync.pre_commit(lambda m: None) == 0 and ran == ["Lint", "Tests", "Routing evaluation"]
+    monkeypatch.setattr(sync, "_run_tests", lambda say: False)
     assert sync.pre_commit(lambda m: None) == 1
+    monkeypatch.setattr(sync, "_run_tests", lambda say: pytest.fail("the tests ran after a lint error"))
+    monkeypatch.setattr(sync, "_run", lambda label, argv, say: label != "Lint")
+    assert sync.pre_commit(lambda m: None) == 1
+
+
+def test_the_test_files_run_side_by_side_and_only_a_failing_one_shows_its_output(checkout, monkeypatch):
+    folder = checkout / "tests"
+    folder.mkdir()
+    (folder / "test_good.py").write_text("def test_fine(): pass\n", encoding="utf-8")
+    said = []
+    assert sync._run_tests(said.append) and "all passed" in said[-1] and "1 passed" not in "".join(said)
+    (folder / "test_bad.py").write_text("def test_broken(): assert 1 == 2\n", encoding="utf-8")
+    assert not sync._run_tests(said.append)
+    assert said[-1].strip() == "failed: test_bad.py" and "test_broken" in "".join(said)
+    monkeypatch.setattr(sync.importlib.util, "find_spec", lambda name: None)
+    assert not sync._run_tests(said.append) and "pytest is not installed" in said[-1]
 
 
 def test_the_hook_script_is_in_the_repository():

@@ -22,6 +22,7 @@ class FileLock:
         self.token = f"{os.getpid()} {nonce}\n"
         self._aside = self.path.with_name(f"{self.path.name}.{nonce}")
         self.held = False
+        self._identity = None
 
     def acquire(self):
         try:
@@ -39,9 +40,20 @@ class FileLock:
                 return False
             with os.fdopen(fd, "w") as f:
                 f.write(self.token)
+            self._identity = self._identity_of(self.path)
             self.held = True
             return True
         return False
+
+    @staticmethod
+    def _identity_of(path):
+        """Which file `path` is, without opening it: a virus scanner makes the first read of a new file take ~10 ms. The
+        modification time tells a taker's file, always `stale_s` younger, from ours when the inode is re-used."""
+        try:
+            st = os.stat(path)
+        except OSError:
+            return None
+        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
 
     def _stale(self):
         try:
@@ -72,8 +84,8 @@ class FileLock:
         return False
 
     def release(self):
-        """Moves the file to a name only this object knows, then checks and removes it there (read-then-unlink leaves a
-        window for a taker); a file with another token, a taker's after a stale takeover, is moved straight back."""
+        """Moves the file to a name only this object knows, then checks and removes it there (check-then-unlink leaves a
+        window for a taker); another file, a taker's after a stale takeover, is moved straight back."""
         if not self.held:
             return
         self.held = False
@@ -82,11 +94,7 @@ class FileLock:
         except OSError:
             return
         try:
-            mine = self._aside.read_text(encoding="utf-8") == self.token
-        except (OSError, ValueError):
-            mine = False
-        try:
-            if mine:
+            if self._identity and self._identity_of(self._aside) == self._identity:
                 os.unlink(self._aside)
             else:
                 os.replace(self._aside, self.path)

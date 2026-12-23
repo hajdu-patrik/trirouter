@@ -1,13 +1,12 @@
 """The batch quarantine question, sidecars, the automatic purge and the restore; everything runs in tmp dirs."""
-import io
 import json
 import os
 import stat
-import sys
 import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from hook_helpers import hook_text
 from skillscan_helpers import REPORTS, all_of, apply_act, make_skills
 
 from trirouter import cli, hooks as run_hook, platforms as P, skillscan
@@ -301,6 +300,4 @@ def test_the_detached_purge_deletes_expired_entries_and_exits_zero(q, capsys):
 
 def test_session_start_through_main_exits_zero_and_prints_nothing(q, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(run_hook.core, "STATE_DIR", tmp_path / "s")
-    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b'{"session_id": "x"}')))
-    assert run_hook.main(["claude", "SessionStart"]) == 0
-    assert capsys.readouterr().out == "" and (tmp_path / "s" / "state" / "quarantine_purge.txt").is_file()
+    assert hook_text(monkeypatch, capsys, "claude", "SessionStart", {"session_id": "x"}) == "" and (tmp_path / "s" / "state" / "quarantine_purge.txt").is_file()

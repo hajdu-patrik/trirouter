@@ -1,10 +1,8 @@
 """The hook daemon: token, health, hook round trips, limits, lifecycle, hook registration for http and back, the pooled
 JEV connection. Servers run on ephemeral ports with a temporary state folder."""
 import http.client
-import io
 import json
 import socket
-import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from hook_helpers import hook_text
 from trirouter import core, daemon, distill, hooks, integrations as integ, platforms as P
 
 TOKEN = "t" * 43
@@ -90,9 +89,7 @@ def test_output_matches_the_command_hook(server, monkeypatch, capsys):
     monkeypatch.setattr(hooks, "route_and_log", lambda *a, **k: "[router] fixed")
     raw = json.dumps({"prompt": "Explain TCP slow start", "session_id": "m"}).encode()
     via_http = call(server, "POST", "/hook/codex/UserPromptSubmit", raw)[1].decode()
-    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(raw)))
-    assert hooks.main(["codex", "UserPromptSubmit"]) == 0
-    assert via_http == capsys.readouterr().out.strip() and "[router] fixed" in via_http
+    assert via_http == hook_text(monkeypatch, capsys, "codex", "UserPromptSubmit", raw) and "[router] fixed" in via_http
 
 
 def test_a_failing_handler_answers_200_empty(server, monkeypatch):
@@ -487,16 +484,15 @@ def test_framing_smuggling_truncation_and_log_path_sanitization(server):
     assert daemon._safe_log_path("/a\r\nb\x7fc" + "x" * 200, 403) == ("/abc" + "x" * 200)[:120]
 
 
-def test_rotate_token_and_backup_scrub_and_launcher_cmd():
-    first = daemon.token(create=True)
-    second = daemon.rotate_token()
-    assert second != first and len(second) >= 32 and daemon.token(create=False) == second
+def test_backup_scrub_and_launcher_cmd():
+    token = daemon.token(create=True)
+    assert len(token) >= 32 and daemon.token(create=False) == token
     settings = P.PATHS["claude_settings"]
     integ.claude_codex_hooks(settings, "claude", integ.Writer(True), transport="http")
     integ.claude_codex_hooks(settings, "claude", integ.Writer(True), transport="command")
     bak = settings.with_name(settings.name + ".bak")
     assert bak.exists() and integ.http_hook_tokens(json.loads(bak.read_text(encoding="utf-8"))) == set()
-    assert second not in bak.read_text(encoding="utf-8")
+    assert token not in bak.read_text(encoding="utf-8")
     assert 'C:\\py%%1\\python.exe' in integ.launcher_cmd(r"C:\py%1\python.exe")
     for bad in ('C:\\a"b', "C:\\a\nb", "C:\\a\rb", "C:\\a\x00b"):
         with pytest.raises(ValueError, match="unsafe python path"):

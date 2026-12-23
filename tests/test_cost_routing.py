@@ -12,12 +12,8 @@ from trirouter import core, store
 
 
 @pytest.fixture(autouse=True)
-def isolated(tmp_path, monkeypatch):
-    monkeypatch.setattr(core, "STATE_DIR", tmp_path)
-    monkeypatch.setattr(core, "BACKEND", "local")
+def no_skills(hook_state, monkeypatch):
     monkeypatch.setattr(core.catalog, "load_catalog", lambda *a, **k: [])
-    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
-    return tmp_path
 
 
 def jev_answers(task="general", level=1, model=None, effort="medium", destructive=0.05, conf=0.9):

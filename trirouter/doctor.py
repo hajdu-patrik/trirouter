@@ -169,8 +169,8 @@ def report_command():
 def report_config():
     print("\n== Configuration (~/.trirouter/config.json)")
     cfg = P.read_config(STATE / "config.json")
-    line(True, "Decision backend", core.JEV_LABELS.get(core.jev_access(cfg)[0])
-         or f"built-in local model ({P.command_hint('setup --jev-token-stdin')})")
+    line(True, "Decision backend", core.jev_label(cfg)
+         + ("" if core.jev_access(cfg)[0] else f" ({P.command_hint('setup --jev-token-stdin')})"))
     report_keys(cfg)
     line(True, "Remote access name", cfg.get("remote_name") or f"not set up ({P.command_hint('remote')})")
     line(True, "Per-account model overrides", "yes" if (STATE / "models.local.json").exists()
@@ -305,14 +305,18 @@ def delegation_compliance(routed, subagents):
     return counts
 
 
+def _days_ago(days, now=None):
+    """The timestamp `days` days before `now` (default: the current time), as the logs write it."""
+    return ((now or datetime.datetime.now()) - datetime.timedelta(days=days)).strftime(P.TIMESTAMP)
+
+
 GUARD_DAYS = 7
 
 
 def guard_summary(rows, days=GUARD_DAYS, now=None):
     """{"deny", "model", "prompts"} over the guard log's last `days` days: subagent calls denied over the routed
     budget, agents on the session's model given the routed worker's family, and the distinct prompts involved."""
-    now = now or datetime.datetime.now()
-    since = (now - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
+    since = _days_ago(days, now)
     recent = [r for r in rows if isinstance(r, dict) and str(r.get("ts", "")) >= since]
     return {"deny": sum(r.get("action") == "deny" for r in recent),
             "model": sum(r.get("action") == "model" for r in recent),
@@ -337,8 +341,7 @@ COSTLY_FAMILIES = ("opus", "fable")
 
 def session_model_share(rows, days=SESSION_MODEL_DAYS, now=None):
     """(prompts that ran in an opus or fable session, Claude prompts with a known session model) in the last `days` days."""
-    now = now or datetime.datetime.now()
-    since = (now - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
+    since = _days_ago(days, now)
     models = [r["session_model"] for r in rows if r.get("provider") == "claude" and r.get("session_model")
               and str(r.get("ts", "")) >= since]
     return sum(core.claude_family(m) in COSTLY_FAMILIES for m in models), len(models)

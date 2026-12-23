@@ -1,5 +1,4 @@
 """`python install.py route` and its bin/route.py shim. No test calls JEV or touches ~/.trirouter."""
-import io
 import json
 import os
 import subprocess
@@ -7,7 +6,8 @@ import sys
 
 import pytest
 
-from trirouter import catalog, cli, core, hooks, integrations, platforms as P, queue_state
+from hook_helpers import feed_stdin
+from trirouter import catalog, cli, core, integrations, platforms as P, queue_state
 
 TYPES = {"provider": str, "model": (str, type(None)), "effort": (str, type(None)), "agent": (str, type(None)),
          "tier": str, "task": str, "difficulty": int, "extra_agents": int, "destructive": bool,
@@ -16,23 +16,18 @@ TYPES = {"provider": str, "model": (str, type(None)), "effort": (str, type(None)
 
 
 @pytest.fixture(autouse=True)
-def isolated(tmp_path, monkeypatch):
-    monkeypatch.setattr(hooks, "LOG_FILE", tmp_path / "logs" / "routing.jsonl")
-    monkeypatch.setattr(core, "STATE_DIR", tmp_path)  # queue state, user config, model overrides
-    monkeypatch.setattr(core, "BACKEND", "local")
+def isolated(hook_state, monkeypatch):
     monkeypatch.setenv("ROUTER_BACKEND", "local")
     # the expected decisions below assume this threshold (default 0.6); the subprocess test inherits the env
     monkeypatch.setattr(core, "MIN_CONF", 0.4)
     monkeypatch.setenv("ROUTER_MIN_CONFIDENCE", "0.4")
-    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
     monkeypatch.delenv("ROUTER_MODE", raising=False)
     monkeypatch.delenv("CLAUDE_CODE_REMOTE", raising=False)
     monkeypatch.setattr(catalog, "load_catalog", lambda: [])
-    return tmp_path
 
 
 def route(monkeypatch, capsys, *argv, stdin=b""):
-    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(stdin)))
+    feed_stdin(monkeypatch, stdin)
     code = cli.main(["route", *argv])
     out = capsys.readouterr()
     return code, out.out, out.err

@@ -128,12 +128,8 @@ def store_jev_key(cfg, key):
     cfg["openrouter_api_key" if key.startswith("sk-or-") else "typesafe_api_key"] = key
 
 
-def jev_short_label(cfg):
-    return core.JEV_LABELS.get(core.jev_access(cfg)[0]) or "built-in local model"
-
-
 def jev_backend_label(cfg):
-    label = jev_short_label(cfg)
+    label = core.jev_label(cfg)
     return label if core.jev_access(cfg)[0] else \
         f"{label} (add JEV later: pipe a TypeSafe token or OpenRouter key into `trirouter setup --jev-token-stdin`)"
 
@@ -337,7 +333,7 @@ def next_steps(providers, failed, changed):
     """The one-time steps follow a run that changed something; after any other a line says all is well."""
     done = f"\nDone, but {failed} step(s) failed: see [FAIL] / [!!] above." if failed else "\nDone."
     if not changed:
-        say(f"{done} Connected: {', '.join(providers)}. Decisions: {jev_short_label(load_config())}.")
+        say(f"{done} Connected: {', '.join(providers)}. Decisions: {core.jev_label(load_config())}.")
         say(f"  Health check any time: {P.command_hint('doctor')}")
         return
     say(f"{done} Next steps:")
@@ -552,7 +548,7 @@ def run_route(argv):
 def welcome():
     """The banner; a status line that says whether setup has run. Nothing outside a terminal."""
     if integrations.SHIM_HOOK.exists():
-        status = f"Active, decisions by: {jev_short_label(load_config())}"
+        status = f"Active, decisions by: {core.jev_label(load_config())}"
     else:
         status = "Not set up yet: run `python install.py`"
     text = banner.render(status)

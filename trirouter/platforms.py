@@ -3,13 +3,12 @@ which need no admin rights or Developer Mode."""
 import json
 import os
 import re
-import secrets
-import shutil
-import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
+
+# shutil and subprocess are imported where they are used: a hook starts for every prompt and rarely needs them
 
 PKG = Path(__file__).resolve().parent
 REPO = PKG.parent
@@ -83,6 +82,7 @@ def link_dir(link, target):
         raise OSError(f"refusing unsafe junction path: {link} -> {target}")
     link.parent.mkdir(parents=True, exist_ok=True)
     if IS_WINDOWS:
+        import subprocess
         r = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, text=True)
         if r.returncode:
             raise OSError((r.stderr or r.stdout).strip())
@@ -101,6 +101,7 @@ def unlink_dir(link):
 
 def find_exe(name):
     """PATH first, then default install locations: a fresh install is often not on PATH yet."""
+    import shutil
     found = shutil.which(name)
     if found:
         return found
@@ -198,8 +199,25 @@ def shell_arg(p):
     return shlex.quote(str(p))
 
 
+def ps_quote(value):
+    """PowerShell single-quoted literal; a smart quote would end the string there, so it becomes [char]0x...."""
+    text = str(value).replace("\x00", "")
+    pieces = [p for p in re.split("([\u2018-\u201b])", text) if p]
+    parts = [f"[char]0x{ord(p):04x}" if "\u2018" <= p[0] <= "\u201b" else "'" + p.replace("'", "''") + "'" for p in pieces]
+    if parts and parts[0].startswith("[char]"):
+        parts.insert(0, "''")
+    return "(" + " + ".join(parts) + ")" if len(parts) > 1 else "".join(parts) or "''"
+
+
 def python_cmd():
     return shell_arg(python_exe())
+
+
+TIMESTAMP = "%Y-%m-%dT%H:%M:%S"  # local time in every log and state file; sorts as text
+
+
+def timestamp(at=None):
+    return time.strftime(TIMESTAMP, time.localtime(at))
 
 
 def env_number(var, default, cast=float):
@@ -258,7 +276,7 @@ def atomic_write(path, text, mode=None, newline=None, encoding="utf-8"):
     if path.is_symlink():
         path = Path(os.path.realpath(path))
     ensure_dir(path.parent)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
     try:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0),
                      0o600 if mode is None else mode)
@@ -337,9 +355,8 @@ UNLOCKED_APPEND_IS_ATOMIC = not IS_WINDOWS
 
 
 def append_line(path, text, max_bytes=None):
-    """Appends `text` + newline as one O_APPEND write under an exclusive OS lock (parallel processes never interleave).
-    A lock held past APPEND_LOCK_WAIT_S: written unlocked on POSIX, dropped on Windows (False). `max_bytes` cuts the
-    file to its newer half."""
+    """Appends `text` + newline as one write under an exclusive OS lock; `max_bytes` cuts the file to its newer half. A lock
+    held past APPEND_LOCK_WAIT_S: written unlocked on POSIX, dropped on Windows (False)."""
     try:
         path = Path(path)
         ensure_dir(path.parent)
@@ -414,12 +431,15 @@ NO_WINDOW = False
 _CREATE_NO_WINDOW = 0x08000000
 _DETACHED_PROCESS, _NEW_GROUP, _BREAKAWAY = 0x00000008, 0x00000200, 0x01000000
 
+WORKERS = max(1, min(8, (os.cpu_count() or 2) // 2))  # CPU-bound processes run side by side (skill scans, test files)
+
 _CHILDREN = set()  # running children started by run() / call(): killed when the command is interrupted
 _CHILDREN_LOCK = threading.Lock()
 
 
 def kill_tree(proc):
     """Ends `proc` and everything it started (codex.cmd -> cmd.exe -> node, ...); never raises."""
+    import subprocess
     try:
         if IS_WINDOWS:
             subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], stdin=subprocess.DEVNULL,
@@ -445,6 +465,7 @@ def kill_children():
 
 
 def _popen(argv, **kw):
+    import subprocess
     extra = {"creationflags": _CREATE_NO_WINDOW} if IS_WINDOWS and NO_WINDOW else {}
     if not IS_WINDOWS:
         extra["start_new_session"] = True  # one group per child, so it can be ended as a whole
@@ -462,6 +483,7 @@ def _forget(proc):
 def run(argv, timeout=30, env=None):
     """(returncode, combined output); never raises except for KeyboardInterrupt, which first ends the child's process
     tree. The wait polls in short sleeps: unlike a lock wait, a sleep is interrupted by Ctrl+C on Windows too."""
+    import subprocess
     try:
         proc = _popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
                       encoding="utf-8", errors="replace", env=env)
@@ -517,6 +539,7 @@ def call(argv):
 def spawn_detached(argv, env=None, cwd=None):
     """Starts argv fully detached: no console window, no inherited stdio (a hook's host waits for its pipes to close),
     own process group, on Windows out of the host's job object when allowed. True when started; never raises."""
+    import subprocess
     common = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
                   env=env, cwd=cwd)
     try:

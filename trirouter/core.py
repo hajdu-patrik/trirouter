@@ -8,7 +8,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import catalog, lang, platforms, secret, store
+from . import catalog, lang, platforms, queue_state, secret, store
 
 CFG_DIR = Path(__file__).resolve().parent / "config"
 STATE_DIR = platforms.STATE
@@ -190,9 +190,7 @@ def continuation_lang(prompt, previous_lang):
 
 def continued_decision(previous, lang_code):
     """The previous decision, re-used for a continuation (safety is always judged on the new prompt)."""
-    keep = ("task", "task_conf", "level", "primary", "verify", "skill", "skill_path", "skill_native", "effort",
-            "model", "extra_agents")
-    d = {k: previous[k] for k in keep if k in previous}
+    d = {k: previous[k] for k in queue_state.CONTINUED_KEYS if k in previous}
     d.setdefault("primary", "main")
     d.setdefault("task", "general")
     d.setdefault("task_conf", 0.0)
@@ -458,6 +456,11 @@ def jev_access(cfg):
         if key:
             return channel, key
     return None, None
+
+
+def jev_label(cfg):
+    """Who decides with the configuration `cfg`, for the user."""
+    return JEV_LABELS.get(jev_access(cfg)[0], "built-in local model")
 
 
 def jev_endpoint():

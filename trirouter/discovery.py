@@ -103,8 +103,8 @@ def release_lock():
         _held = None
 
 
-def wait_lock(seconds=LOCK_WAIT_S):
-    end = time.time() + seconds
+def wait_lock():
+    end = time.time() + LOCK_WAIT_S
     while True:
         if acquire_lock():
             return True
@@ -520,7 +520,7 @@ def record(results, changed, mode):
     now = time.time()
     state = read_state()
     state.update(last_start=max(float(state.get("last_start") or 0), now), last_finished=now,
-                 last_run=time.strftime("%Y-%m-%dT%H:%M:%S"), mode=mode, changed=changed,
+                 last_run=P.timestamp(), mode=mode, changed=changed,
                  results={r["provider"]: {k: r[k] for k in ("status", "reason", "added", "removed", "restored")}
                           for r in results})
     write_state(state)
@@ -615,7 +615,7 @@ def main(argv=None):
     try:
         run_scheduled()
     except Exception as exc:  # noqa: BLE001
-        _log(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} error: {type(exc).__name__}: {exc}"[:300])
+        _log(f"{P.timestamp()} error: {type(exc).__name__}: {exc}"[:300])
     return 0
 
 
