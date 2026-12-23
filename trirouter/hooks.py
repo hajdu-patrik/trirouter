@@ -52,7 +52,8 @@ def guarded(default):
 
 
 def _short_hash(value):
-    return hashlib.sha256(value.encode()).hexdigest()[:12] if value else None
+    # surrogatepass: a prompt cut in the middle of an emoji carries half a surrogate pair
+    return hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()[:12] if value else None
 
 
 def _text(value):

@@ -135,6 +135,11 @@ def test_the_cache_key_includes_the_channel_and_model():
     ("api_key: 'abcd1234' done", "api_key: '[redacted]", "abcd1234"),
     ("postgres://user:p%40ss@db.example/app", "postgres://user:[redacted]@db.example/app", "p%40ss"),
     ("Authorization: Bearer abc.def-123 end", "Authorization: Bearer [redacted] end", "abc.def"),
+    ("jelszó: titkos123 és kész", "jelszó: [redacted] és kész", "titkos123"),
+    ('{"token": "abcdef123456", "id": 1}', '{"token": "[redacted]", "id": 1}', "abcdef123456"),
+    ('{"password":"p@ss word1"}', '{"password":"[redacted]"}', "word1"),
+    ("SECRET=verysecret99", "SECRET=[redacted]", "verysecret99"),
+    ("the token: validated by the parser", "the token: validated by the parser", None),
     ("https://example.com:8443/path", "https://example.com:8443/path", None),
     ("the password: is on the fridge", "the password: is on the fridge", None),
 ])

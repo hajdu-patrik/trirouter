@@ -44,6 +44,8 @@ def test_language(text, expected):
     "Utald át a 5000 forintot", "Buy me a new keyboard on Amazon", "DROP TABLE users;",
     "Publikáld a blogposztot", "Remove the user accounts older than a year", "Uninstall the program Steam",
     "Formázd meg a D: meghajtót", "format the disk", "Írd felül a konfigot",
+    "git branch -D feature", "git stash drop", "drop the users table", "format C:", "Formázd le a D meghajtót",
+    "Ürítsd ki a kukát", "empty the trash", "Szüntesd meg a fiókomat", "cancel my Netflix subscription",
 ])
 def test_destructive_hits(text):
     assert core.is_destructive(text), text
@@ -52,7 +54,8 @@ def test_destructive_hits(text):
 @pytest.mark.parametrize("text", [
     "Remove the unused import in utils.py", "Sort these in order please", "Explain how payment APIs work",
     "Mi a különbség a list és a tuple között?", "Write a function to order a list", "4/0AVMBsJh-e_Rk7bG92cXyZ12",
-    "Refaktoráld az auth modult",
+    "Refaktoráld az auth modult", "fix the dropdown table header", "close the account menu on an outside click",
+    "Szüntesd meg a profil oldal villogását", "format C:/work/main.py with black", "git branch --show-current",
 ])
 def test_destructive_false_positives(text):
     assert not core.is_destructive(text), text

@@ -86,6 +86,11 @@ def test_append_line_concurrent_threads(tmp_path, monkeypatch, locked):
     check_lines(path, 4, 200)
 
 
+def test_append_line_keeps_a_line_with_half_an_emoji(tmp_path):
+    assert P.append_line(tmp_path / "a.jsonl", '{"p": "\ud83d"}') is True
+    assert json.loads((tmp_path / "a.jsonl").read_text(encoding="utf-8")) == {"p": "?"}
+
+
 def test_append_line_never_raises(tmp_path):
     assert P.append_line(tmp_path, "x") is False  # a folder, not a file
     assert P.append_line(tmp_path / "ok.jsonl", "line\n") is True

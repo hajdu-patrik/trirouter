@@ -253,6 +253,15 @@ def test_secrets_are_redacted_before_the_queue_summary_and_the_log_are_cut(monke
     assert "QUEUE:" in out and key[:12] not in out and key[:12] not in json.dumps(log_entries(isolated))
 
 
+def test_half_an_emoji_and_a_null_character_do_not_cost_the_routing(monkeypatch, capsys, isolated):
+    """A host that cuts a prompt inside an emoji sends a lone surrogate; it still gets its decision and its log line."""
+    payload = {"prompt": "write unit tests for the parser \ud83d", "session_id": "s\ud83d", "prompt_id": "p\ud83d",
+               "cwd": "/w", "transcript_path": "/w/\x00.jsonl"}
+    for _ in range(2):  # the second one also reads the first one's queue entry
+        assert "task=test" in run_main(monkeypatch, capsys, "UserPromptSubmit", payload)
+    assert not [e for e in log_entries(isolated) if e.get("error")]
+
+
 def test_a_routing_failure_keeps_the_queue_protection(monkeypatch, capsys):
     run_main(monkeypatch, capsys, "UserPromptSubmit", PAYLOAD)
     monkeypatch.setattr(core, "route", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("routes.json")))

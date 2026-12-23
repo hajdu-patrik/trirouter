@@ -61,6 +61,11 @@ change, what changed rather than how; dates are ISO 8601.
   (setuptools 77 or newer); the test extra needs pytest 9.
 
 ### Fixed
+- Secrets with a Hungarian label, in JSON or under a bare `token` / `secret` label are masked before logging and JEV.
+- The safety question also covers deleting git branches and stashes, dropping a named table, formatting a drive by its
+  letter, emptying the trash and closing an account.
+- A prompt cut in the middle of an emoji, or a transcript path with a null character, no longer loses its routing.
+- The project page is rebuilt when any commit of a push changed it, and an edited stylesheet reaches returning visitors.
 - Security hardening across skill linking, remote-access scripts, quarantine restore, MCP skill reads and provider
   validation, launcher/completion quoting, hot-reload symlink checks, backup/state permissions, secret redaction and
   `cli-bridge` prompt-file handling (blocks sensitive paths and caps prompt size).

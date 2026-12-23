@@ -221,10 +221,16 @@ DESTRUCTIVE_RE = re.compile(
     r"|\breg\s+delete\b|\bschtasks\s+/delete\b|\bhelm\s+uninstall\b|\bdiskpart\b|\bcipher\s+/w\b|\bsdelete\b"
     r"|\b(?:gcloud|az)\b[^\n]{0,60}\bdelete\b"
     r"|\bterraform\s+destroy\b|\bkubectl\s+delete\b|\baws\s+s3\s+rm\b|\bgh\s+repo\s+delete\b"
-    r"|drop\s+(table|database|schema)|truncate\s+(table\s+)?\w+"
+    r"|\bdrop\s+(the\s+)?([\w.]+\s+)?(table|database|schema|collection)|truncate\s+(table\s+)?\w+"
+    r"|\bgit\s+branch\s+(-\w*d\b|--delete\b)|\bgit\s+stash\s+(drop|clear)\b"
+    r"|\buri(tsd|tsuk|tsetek|teni)\s+ki\b[^.?!\n]{0,40}(kuka|lomtar|" + _OBJ + r")"
+    r"|\bempty\s+(the\s+|my\s+)?(trash|recycle\s+bin|bin\b|bucket)"
+    r"|\bszunte(sd|ssd|tni)\s+meg\b[^.?!\n]{0,40}(fiok(ot|om|unk)|profilo(m|t)|elofizetes(t|em|unk))"
+    r"|\b(cancel|close)\s+(my|our)\s+([\w-]+\s+)?(account|subscription)\b"
     r"|git\s+(reset\s+--hard|clean\s+-\w*f|push\s+\S*\s*(-f\b|--force))|force[- ]?push|force-?szal"
     r"|\bfelulir\w*|\bird\s+felul\b|\boverwrite\w*"
-    r"|\bforma(t|z)\w*\s+(meg\s+)?(a\s+|az\s+|the\s+)?(\w:\s*)?(lemez|disk|meghajto|drive|partition|particio)"
+    r"|\bforma(t|z)\w*\s+((meg|le)\s+)?(a\s+|az\s+|the\s+)?(\w:?\s+)?(lemez|disk|meghajto|drive|partition|particio)"
+    r"|\bforma(t|z)\w*\s+((meg|le)\s+)?(a\s+|az\s+|the\s+)?[c-z]:\\?(?![\w\\/])"
     r"|\bkuld(d|jed|jon)?\s+el\b|\belkuld\w*|\bkuld\w*\s+([\w-]+\s+){0,3}(uzenet|e-?mail|level|sms)"
     r"|send\s+(an?\s+|the\s+|this\s+|that\s+)?(e-?mail|message|mail|dm|sms|invite|text)"
     r"|\b(and|then|and\s+then)\s+send\s+(it|them|this|that|out|off)\b|\bsend\s+(it|them)\s+(out|off|now)\b"
@@ -946,7 +952,7 @@ ANSWERS = _CacheStore("answer_cache", ttl=CACHE_TTL_S, limit=CACHE_MAX)
 def _cache_key(channel, model, prompt, questions):
     import hashlib
     blob = json.dumps([channel, model, prompt[:MAX_STATE_CHARS], questions], sort_keys=True, ensure_ascii=False)
-    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:24]
+    return hashlib.sha256(blob.encode("utf-8", "surrogatepass")).hexdigest()[:24]
 
 
 def _cache_get(key):

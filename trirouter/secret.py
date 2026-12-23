@@ -15,13 +15,18 @@ DPAPI = "dpapi"
 
 PLAIN, PROTECTED, UNREADABLE, NONE = "plaintext", "protected", "unreadable", "none"
 
+_ASSIGN = r"\b\\?[\"']?\s*[=:]\s*\\?"  # after a label, which JSON quotes: `"token": `, `token=`
 # Each pattern keeps its `keep` group (a label, "Bearer", the URL user) and masks the `secret` after it: PEM private
 # keys, labeled passwords/tokens, bearer/basic auth, URL passwords, and vendor tokens by shape.
 _SECRET_RES = (
     re.compile(r"(?P<keep>-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)(?P<secret>[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$))"),
-    re.compile(r"(?P<keep>(?<![A-Za-z0-9])(?:password|passwd|pwd|api[_-]?key|secret[_-]?key|access[_-]?key|auth[_-]?token"
-               r"|api[_-]?token|client[_-]?secret|private[_-]?key|webhook[_-]?secret|jwt[_-]?secret|session[_-]?secret"
-               r"|github[_-]?token|x-trirouter-token)\b\s*[=:]\s*[\"']?)(?P<secret>[^\s\"']{4,})", re.I),
+    re.compile(r"(?P<keep>(?<![A-Za-z0-9])(?:password|passwd|passphrase|pwd|jelsz(?:[o\u00f3]|av)\w{0,8}|api[_-]?key"
+               r"|secret[_-]?key|access[_-]?key|(?:auth|api|access|refresh|github)[_-]?token|client[_-]?secret"
+               r"|private[_-]?key|(?:webhook|jwt|session)[_-]?secret|x-trirouter-token)" + _ASSIGN +
+               r"(?P<quote>[\"'])?)(?P<secret>(?(quote)(?:(?!(?P=quote))[^\n]){4,}|[^\s\"']{4,}))", re.I),
+    # a bare "token" or "secret" is an everyday word: only a longer value with a digit in it counts
+    re.compile(r"(?P<keep>(?<![A-Za-z0-9])(?:token|secret)" + _ASSIGN + r"[\"']?)"
+               r"(?P<secret>(?=[^\s\"']{0,100}\d)[^\s\"']{8,})", re.I),
     re.compile(r"(?P<keep>\b(?:bearer|basic)\s+)(?P<secret>[\w.~+/=-]{8,})", re.I),
     re.compile(r"(?P<keep>://[^\s/:@]+:)(?P<secret>[^\s/@]+)(?=@)"),
     re.compile(r"(?P<keep>)(?P<secret>sk-[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|rk_(?:live|test)_[A-Za-z0-9]{16,}"

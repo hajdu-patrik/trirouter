@@ -31,7 +31,7 @@ def _idle(transcript, now):
     Stop hook on Esc)."""
     try:
         return bool(transcript) and now - os.stat(transcript).st_mtime > IDLE_S
-    except (OSError, TypeError):
+    except (OSError, TypeError, ValueError):  # ValueError: a null character in the path
         return False
 
 

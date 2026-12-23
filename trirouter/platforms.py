@@ -366,7 +366,7 @@ def append_line(path, text, max_bytes=None):
             if not (locked or UNLOCKED_APPEND_IS_ATOMIC):
                 return False
             try:
-                line = (text.rstrip("\n") + "\n").encode("utf-8")
+                line = (text.rstrip("\n") + "\n").encode("utf-8", "replace")
                 f.write(line if not locked or _ends_with_newline(f) else b"\n" + line)
                 if locked and max_bytes and os.fstat(fd).st_size > max_bytes:
                     _keep_newer_half(f, max_bytes)
