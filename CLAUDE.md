@@ -43,6 +43,10 @@ state belongs in `~/.trirouter/`, never in the repo. Module notes and traps: `tr
   through `platforms.py`, commands and flags only through `manual.py`.
 - Every change ships with its test, and a bug fix with the test that would have caught it. New code in a weakly
   covered module (`doctor`, `remote`, `platforms`) raises that module's coverage, never lowers it.
+- Docs sync is a mandatory step of every change, no exception: the work is not done, and not reported as done, until every place that
+  states the changed fact is updated in the same piece of work: the `CLAUDE.md` files, `README.md`, `docs/` (generated parts through
+  `python -m trirouter sync`), `CHANGELOG.md`, and, outside the repository, the owner's runbooks and scheduled tasks that use the
+  changed command or behaviour. The closing message says what was synced.
 - Hashes that protect nothing say so (`usedforsecurity=False`); CI actions are pinned to a commit of their latest
   release.
 
