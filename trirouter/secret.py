@@ -256,10 +256,6 @@ def mode_is_private(path):
         return True
 
 
-def _load(path):
-    return P.read_json(path, encoding="utf-8-sig", kind=dict)
-
-
 def backups(config_path):
     """trirouter's own copies of config.json (config.json.bak, config.json.<anything>) next to it."""
     config_path = Path(config_path)
@@ -270,14 +266,14 @@ def backups(config_path):
 
 
 def backups_with_plaintext(config_path):
-    return [p for p in backups(config_path) if plaintext_fields(_load(p) or {})]
+    return [p for p in backups(config_path) if plaintext_fields(P.read_config(p))]
 
 
 def scrub_backups(config_path, apply):
     """[(path, fields)] of the backups that hold a plaintext key; with `apply` the keys are removed from them."""
     found = []
     for p in backups_with_plaintext(config_path):
-        cfg = _load(p)
+        cfg = P.read_config(p)
         found.append((p, plaintext_fields(cfg)))
         if apply:
             P.atomic_write(p, json.dumps(scrub_config(cfg), indent=2), mode=0o600)

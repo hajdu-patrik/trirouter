@@ -127,3 +127,19 @@ def test_append_line_opens_the_log_for_appending(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "open", lambda p, f, *a, **k: flags.append(f) or real_open(p, f, *a, **k))
     assert P.append_line(tmp_path / "a.jsonl", "x") is True
     assert flags and all(f & os.O_APPEND for f in flags)
+
+
+def test_append_line_checks_the_end_of_a_file_that_someone_else_touched(tmp_path):
+    path = tmp_path / "a.jsonl"
+    assert P.append_line(path, "1") and P.append_line(path, "2")
+    with path.open("ab") as f:
+        f.write(b"cut o")  # another process, killed mid-line
+    assert P.append_line(path, "3") and path.read_bytes() == b"1\n2\ncut o\n3\n"
+
+
+def test_append_line_still_rotates_a_file_it_alone_writes(tmp_path):
+    path = tmp_path / "a.jsonl"
+    for i in range(200):
+        assert P.append_line(path, f"line {i:03}", max_bytes=500)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert path.stat().st_size <= 500 and lines[-1] == "line 199" and all(len(line) == 8 for line in lines)

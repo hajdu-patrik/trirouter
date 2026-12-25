@@ -55,7 +55,7 @@ def _handle(msg, tools):
     elif method in EMPTY_LISTS:  # some clients (Codex) ask anyway; an empty list keeps their logs free of errors
         result = {EMPTY_LISTS[method]: []}
     elif method == "tools/call":
-        fn = tools.HANDLERS.get(params.get("name"))
+        fn = tools.HANDLERS.get(str(params.get("name")))
         if not fn:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"unknown tool {params.get('name')}"}}
         try:
@@ -71,7 +71,7 @@ def _handle(msg, tools):
 def respond(line):
     try:
         msg = json.loads(line)
-    except ValueError:
+    except (ValueError, RecursionError):
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
     if isinstance(msg, list):
         return [r for r in (handle(m) for m in msg if isinstance(m, dict)) if r]

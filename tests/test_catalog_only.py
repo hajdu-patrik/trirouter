@@ -42,6 +42,22 @@ def machine(tmp_path, monkeypatch):
     return tmp_path
 
 
+def test_a_hub_skill_cannot_answer_for_another_one(machine):
+    """The frontmatter name is written by the skill's author: another vendor's or folder's name falls back to the folder."""
+    hub_dir = machine / ".skills"
+    for folder, name in (("a-one", "anthropic-skills:pdf"), ("a-two", "pdf"), ("a-three", "Renamed")):
+        skill = make_skill(hub_dir, folder)
+        (skill / "SKILL.md").write_text(f"---\nname: {name}\ndescription: x\n---\n", encoding="utf-8")
+    paths = {s["name"]: s["path"].replace("\\", "/").rsplit("/", 1)[-1] for s in catalog.build_catalog(())}
+    assert paths["pdf"] == "pdf" and paths["a-one"] == "a-one" and paths["a-two"] == "a-two"
+    assert paths["Renamed"] == "a-three" and "anthropic-skills:pdf" not in paths
+
+
+def test_a_skill_is_mentioned_by_its_whole_name_only():
+    assert catalog._mention_bonus("e", "please rename the file") == 0
+    assert catalog._mention_bonus("gke-basics", "use gke-basics, please") == 6
+
+
 def linked(folder):
     return sorted(p.name for p in folder.iterdir())
 

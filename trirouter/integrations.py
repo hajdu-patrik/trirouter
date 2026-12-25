@@ -216,24 +216,20 @@ def _chmod_600(path):
 def scrub_http_token_backup(path):
     """Removes router HTTP hook token values from `<path>.bak` when it holds any; leaves non-HTTP backups untouched."""
     bak = Path(path).with_name(Path(path).name + ".bak")
-    if not bak.exists():
-        return False
     try:
-        cfg = load(bak)
+        cfg = load(bak) if bak.exists() else {}
     except BadConfig:
-        return False
+        return
     if not http_hook_tokens(cfg):
-        return False
+        return
     from . import daemon
     for h in _router_hooks(cfg):
         if h.get("type") == "http" and isinstance(h.get("headers"), dict):
             h["headers"].pop(daemon.TOKEN_HEADER, None)
     try:
         P.atomic_write(bak, json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", mode=0o600)
-        _chmod_600(bak)
     except OSError:
-        return False
-    return True
+        pass
 
 
 def claude_codex_hooks(path, provider, w, uninstall=False, claude_models=None, transport=None):
@@ -321,12 +317,11 @@ def claude_model_settings(w, main_model=None, subagent_model=None, path=None):
     w.write_json(path, cfg, "claude model defaults")
 
 
-def remembered_claude_models(cfg=None):
+def remembered_claude_models():
     """(main, subagent) from config.json `claude.main_model` / `claude.subagent_model` (stored by `trirouter models
     --main / --subagent-model`): each a family, "off" or None. A value that is no longer valid becomes None."""
-    if cfg is None:
-        cfg = core.user_config()
-    claude = cfg.get("claude") if isinstance(cfg, dict) and isinstance(cfg.get("claude"), dict) else {}
+    claude = core.user_config().get("claude")
+    claude = claude if isinstance(claude, dict) else {}
     out = []
     for key in ("main_model", "subagent_model"):
         try:
@@ -440,9 +435,9 @@ def install(providers=ALL, apply=False, uninstall=False, launcher=True, claude_m
             claude_models = remembered_claude_models()
         except Exception:  # noqa: BLE001 - an unreadable catalog or config never stops the setup
             claude_models = (None, None)
-    hook_steps = {"claude": lambda: claude_codex_hooks(P.PATHS["claude_settings"], "claude", w, uninstall, claude_models),
-                  "codex": lambda: claude_codex_hooks(P.PATHS["codex_hooks"], "codex", w, uninstall),
-                  "antigravity": lambda: antigravity_hooks(P.PATHS["agy_hooks"], w, uninstall)}
+    hook_steps = {"claude": lambda: claude_codex_hooks(HOOK_FILES["claude"](), "claude", w, uninstall, claude_models),
+                  "codex": lambda: claude_codex_hooks(HOOK_FILES["codex"](), "codex", w, uninstall),
+                  "antigravity": lambda: antigravity_hooks(HOOK_FILES["antigravity"](), w, uninstall)}
     mcp_steps = {"claude": lambda: claude_desktop_mcp(w, uninstall),
                  "codex": lambda: codex_mcp(P.PATHS["codex_config"], w, uninstall),
                  "antigravity": lambda: json_mcp(P.PATHS["agy_mcp"], "antigravity MCP", w, uninstall)}
@@ -555,9 +550,8 @@ def path_without(value, entry):
     return ";".join(e for e in value.split(";") if e and _norm_entry(e) != target)
 
 
-def posix_path_has(directory, path=None):
-    path = os.environ.get("PATH", "") if path is None else path
-    return str(directory) in [e.rstrip("/") for e in path.split(os.pathsep)]
+def posix_path_has(directory):
+    return str(directory) in [e.rstrip("/") for e in os.environ.get("PATH", "").split(os.pathsep)]
 
 
 def _posix_link_state():

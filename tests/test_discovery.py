@@ -64,12 +64,15 @@ class Fake:
         self.codex_probe = {}   # model -> (code, output); default: answers
         self.claude_probe = {}
         self.calls = []
+        self.folders = set()  # where the probes were started
 
     def find_exe(self, name):
         return name if name in self.installed else None
 
-    def run(self, argv, timeout=30, env=None):
+    def run(self, argv, timeout=30, env=None, cwd=None):
         self.calls.append(list(argv))
+        if argv[1] in ("exec", "-p"):
+            self.folders.add(cwd)
         exe, rest = argv[0], argv[1:]
         if exe == "codex" and rest[:2] == ["debug", "models"]:
             return self.codex_list
@@ -255,6 +258,17 @@ def test_a_corrupt_models_local_json_is_never_overwritten(fake):
     out = D.run("discover", apply=True, say=None)
     assert all(r["status"] == "unchecked" for r in out["results"])
     assert D.local_file().read_text(encoding="utf-8") == "{broken"
+
+
+def test_a_probe_starts_in_an_empty_folder_of_ours_never_in_the_users_project(fake):
+    D.run("probe", apply=True, say=None)
+    assert fake.probes("codex") and fake.folders == {str(core.STATE_DIR / "tmp")}
+
+
+def test_a_codex_model_that_cannot_be_a_file_name_is_left_out(fake):
+    """The slug becomes an agent's file name and a key in Codex's config.toml."""
+    fake.codex_list = (0, codex_json(("gpt-a", ["low"], "list"), ("../../evil", ["low"], "list"), ("a:b", ["low"], "list")))
+    assert [m for m in D.list_codex("codex")] == ["gpt-a"]
 
 
 def test_dry_run_writes_nothing(fake):

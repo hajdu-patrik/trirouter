@@ -6,7 +6,7 @@ import os
 import re
 from pathlib import Path
 
-from . import catalog, platforms as P, skillscan
+from . import catalog, core, platforms as P, skillscan
 
 HOME = P.HOME
 HUB = catalog.HUB
@@ -58,7 +58,7 @@ def owned(link):
         # path containment, not a string prefix: ~/.skills-old is not inside ~/.skills
         if base is not None and (t == base or base in t.parents):
             return True
-    return _bundled_in_other_checkout(t)
+    return catalog.is_bundled(t, REPO_SKILLS)  # a moved clone's
 
 
 def _norm_parts(path):
@@ -68,11 +68,6 @@ def _norm_parts(path):
 def _is_checkout_skills_dir(path):
     """<anything>/trirouter/skills, by path components."""
     return _norm_parts(path)[-2:] == (os.path.normcase("trirouter"), "skills")
-
-
-def _bundled_in_other_checkout(t):
-    """A link into another checkout (a moved clone): <any>/trirouter/skills/<one of our bundled skills>."""
-    return _is_checkout_skills_dir(t.parent) and REPO_SKILLS.is_dir() and (REPO_SKILLS / t.name).is_dir()
 
 
 def ensure_link(link, target, label):
@@ -140,10 +135,14 @@ def cmd_migrate():
 def cmd_link():
     for d in repo_skills():
         ensure_link(HUB / d.name, d, f"hub <- repo '{d.name}'")
-    names = _link_hub_skills(_scan_hub_skills())
+    blocked = _scan_hub_skills()
+    names = _link_hub_skills(blocked)
     _drop_stale_links(names)
     if "antigravity" in PROVIDERS:
         _register_hub_with_antigravity()
+        if still_there := sorted(s.name for s in hub_skills() if s.name in blocked):
+            print(f"[WARN] Antigravity reads the whole {HUB} folder, blocked skills included: move them out to hide "
+                  f"them there too ({', '.join(still_there)})")
 
 
 def _scan_hub_skills():
@@ -153,8 +152,7 @@ def _scan_hub_skills():
     third_party = [s for s in hub_skills() if bundled is None or bundled not in (target_of(s) or s).parents]
     return skillscan.gate(third_party, act, APPLY, llm=SCAN.get("llm", False), allow=SCAN.get("allow", ()),
                           choose=CHOOSE if APPLY else (lambda items: None),
-                          accept_flagged=SCAN.get("accept_flagged", False), days=SCAN.get("quarantine_days"),
-                          brief=SCAN.get("brief", False))
+                          accept_flagged=SCAN.get("accept_flagged", False), brief=SCAN.get("brief", False))
 
 
 def _catalog_only_skills(patterns):
@@ -236,7 +234,6 @@ def _role_template(mdef):
 
 
 def _generic_variants(provider, generic):
-    from . import core
     for model, mdef in core.models_for(provider).items():
         for effort in mdef["levels"]:
             yield generic, model, effort, _role_template(mdef)
@@ -244,7 +241,6 @@ def _generic_variants(provider, generic):
 
 def _tier_variants(provider, tiers, generic):
     """Tier-specific agents (test-worker-*), on the closest selectable model when the tier's own is not."""
-    from . import core
     specs = [s for s in tiers.values() if isinstance(s, dict) and s.get("agent") and s["agent"] != generic]
     for spec in specs:
         model = core.available_model(provider, spec["model"])
@@ -255,7 +251,7 @@ def _tier_variants(provider, tiers, generic):
 def planned_agents():
     """[(provider, name, model, effort, description, body)]: every selectable model x allowed effort,
     so whatever JEV picks has a matching fixed agent, plus the tier-specific agents (test-worker-*)."""
-    targets = json.loads((P.PKG / "config" / "targets.json").read_text(encoding="utf-8"))
+    targets = core.load_json("targets.json", {})
     out = _antigravity_agents(targets) if "antigravity" in PROVIDERS else []
     seen = set()
     for provider in (p for p in ("claude", "codex") if p in PROVIDERS):
@@ -264,7 +260,7 @@ def planned_agents():
         variants = itertools.chain(_generic_variants(provider, generic), _tier_variants(provider, cfg.get("tiers", {}), generic))
         for agent_tpl, model, effort, tpl_name in variants:
             name = agent_tpl.format(model=model, model_=model.replace(".", "_"), effort=effort)
-            if (provider, name) in seen:
+            if (provider, name) in seen or not catalog.safe_dir_name(name):  # a file name and a TOML key
                 continue
             seen.add((provider, name))
             desc, body = _template(tpl_name, model)
@@ -275,7 +271,6 @@ def planned_agents():
 
 def _antigravity_agents(targets):
     """One agent per model tier: an Antigravity agent pins only a tier, never an effort."""
-    from . import core
     agent_tpl = targets.get("antigravity", {}).get("agent_template")
     if not agent_tpl:
         return []

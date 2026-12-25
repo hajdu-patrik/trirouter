@@ -7,7 +7,7 @@ import re
 import sys
 import time
 
-from . import core, platforms as P, store
+from . import catalog as skills, core, platforms as P, store
 
 ALL = P.PROVIDER_NAMES
 LABELS = {"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity"}
@@ -186,8 +186,8 @@ def list_codex(exe):
         raise Unchecked("`codex debug models` printed no readable JSON") from exc
     found = {}
     for m in (data.get("models") if isinstance(data, dict) else None) or []:
-        slug = m.get("slug") if isinstance(m, dict) else None
-        if not isinstance(slug, str) or not core.MODEL_ID_RE.fullmatch(slug):
+        slug = m.get("slug") if isinstance(m, dict) else None  # becomes a file name and a TOML key (hub.py)
+        if not skills.safe_dir_name(slug):
             continue
         levels = [entry.get("effort") for entry in m.get("supported_reasoning_levels") or [] if isinstance(entry, dict)]
         name, desc = m.get("display_name") or slug, (m.get("description") or "").strip().rstrip(".")
@@ -211,7 +211,7 @@ def list_antigravity(exe):
     found = {}
     for line in out.splitlines():
         parts = line.strip().split(None, 1)
-        if len(parts) < 2 or line.startswith("Fetching") or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.\-]*", parts[0]):
+        if len(parts) < 2 or line.startswith("Fetching") or not skills.safe_dir_name(parts[0]):
             continue
         slug, name = parts
         m = _AGY_LEVEL.fullmatch(slug)
@@ -287,10 +287,13 @@ _why = {}  # model id -> failure_reason() of its last undecided probe
 
 
 def _try_model(model_id, argv):
-    """verdict() of the probe call `argv` (it carries model_id); False, without any call, for an unsafe id."""
+    """verdict() of the probe call `argv` (it carries model_id); False, without any call, for an unsafe id. It starts in
+    our own folder: `claude -p` runs the hooks of the project it starts in without asking whether that is trusted."""
     if not core.MODEL_ID_RE.fullmatch(model_id):
         return False
-    code, out = P.run(argv, timeout=PROBE_TIMEOUT_S, env=child_env())
+    work = core.STATE_DIR / "tmp"
+    P.ensure_dir(work)
+    code, out = P.run(argv, timeout=PROBE_TIMEOUT_S, env=child_env(), cwd=str(work))
     ok = verdict(code, out)
     if ok is None:
         _why[model_id] = failure_reason(code, out)
@@ -580,9 +583,6 @@ def run_scheduled():
     if not wait_lock():
         return
     try:
-        work = core.STATE_DIR / "tmp"
-        work.mkdir(parents=True, exist_ok=True)
-        os.chdir(work)  # the probes run here, not in a project folder
         try:
             run("discover", apply=True, say=None)
         finally:

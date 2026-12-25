@@ -39,16 +39,16 @@ class Command(NamedTuple):
     positional_choices: tuple = ()  # the values a positional argument may take (validation and completion)
 
 
-HELP_FLAG = Flag("--help", "-h", doc="Show this help page and exit.", default="-", remembered="no")
+HELP_FLAG = Flag("--help", "-h", doc="Show this help page and exit.", default="-")
 
+ON_OFF = {"value": "on|off", "choices": ("on", "off", "1", "0", "true", "false", "yes", "no"), "choices_hint": "on or off"}
 YES = Flag("--yes", "-y", doc="Never prompt: every question gets its default answer (skills are moved into the hub, "
            "nothing is quarantined or deleted).")
 DRY = Flag("--dry-run", "-n", doc="Show what would change and change nothing, config.json included.")
 APPLY = Flag("--apply", "-a", doc="Write the changes. Without it the command only previews them.")
 ALLOW = Flag("--allow-skill", value="NAME,...", default="none", remembered="yes (skillscan.allow)",
              doc="Never ask about these skills and restore them from quarantine. Names are added to the saved list.")
-SCAN_LLM = Flag("--scan-llm", value="on|off", default="off", remembered="yes (skillscan.llm)",
-                choices=("on", "off", "1", "0", "true", "false", "yes", "no"), choices_hint="on or off",
+SCAN_LLM = Flag("--scan-llm", **ON_OFF, default="off", remembered="yes (skillscan.llm)",
                 doc="Add SkillSpector's LLM analysis; skill content then leaves the machine through its provider.")
 ACCEPT = Flag("--accept-flagged", remembered="no (this run only)",
               doc="Keep every skill rated DO_NOT_INSTALL without asking (like answering \"none\"); asked again when "
@@ -181,8 +181,7 @@ _add(key="models", summary="Find new models, drop retired ones, test which ones 
          "so a sonnet session with the router escalating hard work costs far less than an opus session. Both are "
          "remembered and re-applied by setup; `off` removes them."),
      flags=(Flag("--discover", doc="Only the daily check: try new models (and ones offered again)."),
-            Flag("--auto", value="on|off", default="on", remembered="yes (model_discovery.auto)",
-                 choices=("on", "off", "1", "0", "true", "false", "yes", "no"), choices_hint="on or off",
+            Flag("--auto", **ON_OFF, default="on", remembered="yes (model_discovery.auto)",
                  doc="Switch the automatic daily check on or off. Given alone, only the setting is saved."),
             Flag("--main", value="FAMILY|off", default="unchanged", remembered="yes (claude.main_model)",
                  choices=FAMILIES + ("off",), choices_hint=", ".join(FAMILIES) + " or off",
@@ -291,8 +290,7 @@ _add(key="remote", summary="Set up or remove phone / other-device access",
             Flag("--remove-folder", value="NAME", default="none", remembered="yes (remote_folders)",
                  doc="Forget a folder added with --add-folder and stop its server; without folders the single "
                      "--workdir server returns."),
-            Flag("--start-session", value="on|off", default="off", remembered="yes (remote_start_session)",
-                 choices=("on", "off", "1", "0", "true", "false", "yes", "no"), choices_hint="on or off",
+            Flag("--start-session", **ON_OFF, default="off", remembered="yes (remote_start_session)",
                  doc="Also pre-create one Claude session at every logon (on) or only keep the connection (off)."),
             Flag("--remove", doc="Remove the remote-access services instead of creating them."), DRY),
      changes="Changes files and system services; preview with --dry-run",
@@ -514,10 +512,10 @@ def _fmt(text, prog):
     return text.replace("{prog}", prog)
 
 
-def _wrap(text, indent, width=WIDTH):
+def _wrap(text, indent):
     out = []
     for para in text.split("\n\n"):
-        out.append(textwrap.fill(" ".join(para.split()), width=width, initial_indent=indent, subsequent_indent=indent,
+        out.append(textwrap.fill(" ".join(para.split()), width=WIDTH, initial_indent=indent, subsequent_indent=indent,
                                   break_on_hyphens=False))
     return "\n\n".join(out)
 

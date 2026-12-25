@@ -15,6 +15,9 @@ REPO = PKG.parent
 HOME = Path.home()
 IS_WINDOWS = sys.platform.startswith("win")
 IS_MAC = sys.platform == "darwin"
+if IS_WINDOWS:
+    # cmd.exe, CreateProcess and shutil.which try the current folder first: a cloned repo could plant a codex.cmd there
+    os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
 ENABLE_VT_OUTPUT = 0x0004  # Windows console mode flag: interpret ANSI escape sequences
 
 
@@ -99,10 +102,21 @@ def unlink_dir(link):
         link.unlink()
 
 
-def find_exe(name):
-    """PATH first, then default install locations: a fresh install is often not on PATH yet."""
+def which(name):
+    """shutil.which, but never a program in the current folder: Python before 3.12 looks there first on Windows."""
     import shutil
     found = shutil.which(name)
+    if not found or os.path.isabs(found):
+        return found
+    extensions = os.environ.get("PATHEXT", ".EXE;.CMD;.BAT").split(";") if IS_WINDOWS else [""]
+    paths = (os.path.join(folder, name + ext) for folder in os.environ.get("PATH", "").split(os.pathsep)
+             if os.path.isabs(folder) for ext in extensions)
+    return next((p for p in paths if os.path.isfile(p) and os.access(p, os.X_OK)), None)
+
+
+def find_exe(name):
+    """PATH first, then default install locations: a fresh install is often not on PATH yet."""
+    found = which(name)
     if found:
         return found
     candidates = []
@@ -269,9 +283,19 @@ def _replace_with_retry(tmp, path):
             time.sleep(0.005 * (attempt + 1))
 
 
-def atomic_write(path, text, mode=None, newline=None, encoding="utf-8"):
-    """Writes `text` (str or bytes) through a temporary file in the same folder and os.replace, so an interrupt never
-    leaves a half-written file. `mode` is applied before the swap; a symlink target is written through."""
+def file_identity(path):
+    """Which version of which file `path` is, without opening it, or None: a virus scanner makes the first read of a new
+    file take ~10 ms."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+
+
+def atomic_write(path, text, mode=None, newline=None, encoding="utf-8", durable=True):
+    """Writes `text` (str or bytes) through a temporary file and os.replace: never half-written; a symlink is written
+    through. durable=False skips the fsync (a power cut may lose it). Returns the new file's file_identity()."""
     path = Path(path)
     if path.is_symlink():
         path = Path(os.path.realpath(path))
@@ -283,16 +307,19 @@ def atomic_write(path, text, mode=None, newline=None, encoding="utf-8"):
         raw = isinstance(text, bytes)
         with os.fdopen(fd, "wb" if raw else "w", **({} if raw else {"encoding": encoding, "newline": newline})) as f:
             f.write(text)
-            f.flush()
-            try:
-                os.fsync(f.fileno())
-            except OSError:
-                pass
+            if durable:
+                f.flush()
+                try:
+                    os.fsync(f.fileno())
+                except OSError:
+                    pass
         if mode is not None and not IS_WINDOWS:
             os.chmod(tmp, mode)  # os.open's mode is subject to the umask
         elif mode is None:
             _copy_mode(path, tmp)
+        identity = file_identity(tmp)  # before the swap: afterwards the name may already be another writer's file
         _replace_with_retry(tmp, path)
+        return identity
     except BaseException:
         try:
             os.unlink(tmp)
@@ -354,25 +381,32 @@ def _unlock_file(f):
 UNLOCKED_APPEND_IS_ATOMIC = not IS_WINDOWS
 
 
+_APPENDED = {}  # path -> file_identity after this process's last append: such a file ends with a whole line
+
+
 def append_line(path, text, max_bytes=None):
     """Appends `text` + newline as one write under an exclusive OS lock; `max_bytes` cuts the file to its newer half. A lock
     held past APPEND_LOCK_WAIT_S: written unlocked on POSIX, dropped on Windows (False)."""
     try:
         path = Path(path)
+        line = (text.rstrip("\n") + "\n").encode("utf-8", "replace")
+        ours = file_identity(path)
+        # opened for writing only when nothing has to be read back: a virus scanner makes the other open take ~10 ms
+        write_only = ours is not None and ours == _APPENDED.get(str(path)) and not (max_bytes and ours[2] + len(line) > max_bytes)
         ensure_dir(path.parent)
-        fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
-        with os.fdopen(fd, "r+b", buffering=0) as f:
+        fd = os.open(path, (os.O_WRONLY if write_only else os.O_RDWR) | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
+        with os.fdopen(fd, "wb" if write_only else "r+b", buffering=0) as f:
             locked = _lock_file(f, time.monotonic() + APPEND_LOCK_WAIT_S)
             if not (locked or UNLOCKED_APPEND_IS_ATOMIC):
                 return False
             try:
-                line = (text.rstrip("\n") + "\n").encode("utf-8", "replace")
-                f.write(line if not locked or _ends_with_newline(f) else b"\n" + line)
-                if locked and max_bytes and os.fstat(fd).st_size > max_bytes:
+                f.write(line if not locked or write_only or _ends_with_newline(f) else b"\n" + line)
+                if locked and not write_only and max_bytes and os.fstat(fd).st_size > max_bytes:
                     _keep_newer_half(f, max_bytes)
             finally:
                 if locked:
                     _unlock_file(f)
+        _APPENDED[str(path)] = file_identity(path)
         return True
     except Exception:  # noqa: BLE001 - logging must never break the caller (a hook)
         return False
@@ -480,13 +514,13 @@ def _forget(proc):
         _CHILDREN.discard(proc)
 
 
-def run(argv, timeout=30, env=None):
+def run(argv, timeout=30, env=None, cwd=None):
     """(returncode, combined output); never raises except for KeyboardInterrupt, which first ends the child's process
     tree. The wait polls in short sleeps: unlike a lock wait, a sleep is interrupted by Ctrl+C on Windows too."""
     import subprocess
     try:
         proc = _popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
-                      encoding="utf-8", errors="replace", env=env)
+                      encoding="utf-8", errors="replace", env=env, cwd=cwd)
     except (OSError, ValueError) as exc:
         return None, f"{type(exc).__name__}: {exc}"
     box = {}

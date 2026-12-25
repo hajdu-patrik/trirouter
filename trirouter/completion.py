@@ -7,7 +7,6 @@ from pathlib import Path
 from . import manual, platforms as P
 
 SHELLS = ("bash", "zsh", "fish", "powershell", "clink")  # clink: cmd.exe through Clink
-EXT = {"bash": "bash", "zsh": "zsh", "fish": "fish", "powershell": "ps1", "clink": "lua"}
 BEGIN, END = "# >>> trirouter completion >>>", "# <<< trirouter completion <<<"
 BLOCK_RE = re.compile(re.escape(BEGIN) + r".*?" + re.escape(END) + r"[ \t]*(?:\r?\n)?", re.S)
 NAMES = ("trirouter",)
@@ -54,7 +53,7 @@ def top_flags():
     return " ".join(x for long, short, _ in manual.TOP_FLAGS for x in (long, short))
 
 
-def short_doc(text, limit=70):
+def short_doc(text):
     """The first sentence (one does not end inside parentheses or at e.g.), cut at a word."""
     text, depth = " ".join(text.split()), 0
     for i, ch in enumerate(text):
@@ -63,9 +62,9 @@ def short_doc(text, limit=70):
             text = text[:i]
             break
     text = text.rstrip(".:;")
-    if len(text) <= limit:
+    if len(text) <= 70:
         return text
-    cut = text[:limit - 3].rsplit(" ", 1)[0]
+    cut = text[:67].rsplit(" ", 1)[0]
     if cut.count("(") > cut.count(")"):
         cut = cut[:cut.rindex("(")]
     return cut.rstrip(" ,;:") + "..."
@@ -648,7 +647,7 @@ def script_path(shell):
         return base / "fish" / "completions" / "trirouter.fish"
     if shell == "clink":
         return (clink_profile() or script_dir()) / "trirouter.lua"
-    return script_dir() / f"trirouter.{EXT[shell]}"
+    return script_dir() / f"trirouter.{'ps1' if shell == 'powershell' else shell}"
 
 
 def powershell_function():
@@ -673,7 +672,7 @@ def profile_block(shell):
                 "if (Test-Path $trirouterCompletion) { . $trirouterCompletion }\n"
                 "Remove-Variable trirouterCompletion\n" + powershell_function())
     else:
-        rel = f".trirouter/completion/trirouter.{EXT[shell]}"
+        rel = f".trirouter/completion/trirouter.{shell}"
         body = f'[ -f "$HOME/{rel}" ] && . "$HOME/{rel}"'
     return f"{BEGIN}\n{body}\n{END}\n"
 
@@ -789,10 +788,10 @@ def refresh(apply=True, say=print):
     return list(old)
 
 
-def remove(apply=True, say=print, shells=SHELLS):
+def remove(apply=True, say=print):
     """Removes the profile blocks and the scripts; returns the number of files changed."""
     changes = 0
-    for shell in shells:
+    for shell in SHELLS:
         for prof in profiles(shell) if profile_block(shell) else []:
             try:
                 old, _ = _read(prof)

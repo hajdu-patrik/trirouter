@@ -25,7 +25,7 @@ change, what changed rather than how; dates are ISO 8601.
   (run `setup` again to add the hook).
 - The routing evaluation also checks skill selection, against a fixed sample catalog.
 - `skillscan.strict` in `config.json`: opt-in fail-closed skill scanning that blocks unscanned, failed-scan,
-  unknown-verdict or undecided `DO_NOT_INSTALL` skills from being linked.
+  unknown-verdict or undecided `DO_NOT_INSTALL` skills from being linked and from the router's skill catalog.
 - `TRIROUTER_HOTRELOAD=0` turns off runtime hot-reloading in the hook daemon and MCP server.
 - JEV requests are restricted to `api.typesafe.ai`, `openrouter.ai` and loopback hosts by default
   (`TRIROUTER_ALLOW_CUSTOM_JEV_URL=1` allows a custom endpoint).
@@ -56,11 +56,23 @@ change, what changed rather than how; dates are ISO 8601.
 - `python -m trirouter` without a command shows the overview; only `python install.py` starts setup.
 - The hook and every `trirouter` command start and finish faster: slow modules load only when needed, and the state
   locks no longer wait for a virus scanner.
+- The project page is tested in Chromium, Firefox and WebKit, and is isolated from the windows that open it.
 - The pre-commit hook also runs pyflakes and runs the test files side by side.
 - The package declares its license as an SPDX expression and builds without setuptools deprecation warnings
   (setuptools 77 or newer); the test extra needs pytest 9.
 
 ### Fixed
+- On Windows a program planted in the current folder (`codex.cmd`, `node.exe`, `git.exe`) is never started instead of
+  the installed one, neither by trirouter nor by `cli-bridge`.
+- `models` tries out models in trirouter's own folder, so it never runs the hooks of the project it was started in.
+- `cli-bridge` only sends prompt files from the temporary folders to the other vendor, refuses a batch-file
+  Antigravity and reports a prompt that is too long for the command line.
+- A third-party skill can no longer take another skill's name, match every prompt with a one-letter name or change
+  unnoticed after its scan.
+- The safety question also covers more commands that cannot be undone: force pushes in any form, `git restore`, volume
+  removal, piped install scripts, database resets, `terraform apply`, unpublishing a package.
+- A commit from a linked git worktree no longer lets the test run change the settings of the real repository.
+- The MCP server answers a deeply nested or malformed request with an error instead of stopping.
 - Secrets with a Hungarian label, in JSON or under a bare `token` / `secret` label are masked before logging and JEV.
 - The safety question also covers deleting git branches and stashes, dropping a named table, formatting a drive by its
   letter, emptying the trash and closing an account.
@@ -68,12 +80,12 @@ change, what changed rather than how; dates are ISO 8601.
 - The project page is rebuilt when any commit of a push changed it, and an edited stylesheet reaches returning visitors.
 - Security hardening across skill linking, remote-access scripts, quarantine restore, MCP skill reads and provider
   validation, launcher/completion quoting, hot-reload symlink checks, backup/state permissions, secret redaction and
-  `cli-bridge` prompt-file handling (blocks sensitive paths and caps prompt size).
+  `cli-bridge` prompt-file handling (caps the prompt size).
 - The hook daemon rejects non-loopback `Host` and browser `Origin` headers, enforces strict HTTP framing and
   connection limits, verifies its recorded PID before stopping, and scrubs HTTP hook tokens from `settings.json.bak`.
 - Destructive-command detection ignores zero-width characters and covers additional irreversible shell, cloud,
   container and Windows commands; the subagent guard caps over-budget retries per prompt.
-- Faster prompt routing and lower hook daemon overhead.
+- Faster prompt routing and lower hook daemon overhead, most of all for long pasted text.
 - Research requests ("nézz utána", "kutatás", "look it up", "research ...") are recognised, with or without accents,
   and keep the web-search note even when JEV files them as general requests.
 - Every form of the Hungarian "hiba" (error) counts as a coding word ("hibának", "hibaüzenet", "hibásan"), so

@@ -39,7 +39,7 @@ def configure(inv):
 def name_list(flag, allowed, command):
     """A comma-separated flag's names, or None when it is not given; an unknown name is a usage error."""
     value = FLAGS.get(flag)
-    if not isinstance(value, str):
+    if not value:
         return None
     names = list(dict.fromkeys(p.strip().lower() for p in value.split(",") if p.strip()))
     bad = [p for p in names if p not in allowed]
@@ -143,9 +143,9 @@ def configure_jev(cfg):
             say("  --jev-token-stdin: no key on standard input.")
     if token:
         store_jev_key(cfg, token)
-    elif os.environ.get("TYPESAFE_API_KEY") or os.environ.get("JEV_OPENROUTER_API_KEY"):
+    elif any(os.environ.get(env) for _, env, _ in core.JEV_KEYS):
         say("  Using the JEV key from the environment.")
-    elif secret.reveal(cfg.get("typesafe_api_key")) or secret.reveal(cfg.get("openrouter_api_key")):
+    elif core.jev_access(cfg)[0]:
         say("  A JEV key is already configured.")
     elif secret.UNREADABLE in (secret.status(cfg.get(k)) for k in secret.KEY_FIELDS):
         say("  The stored JEV key cannot be decrypted on this account (copied from another machine or user?): "
@@ -160,14 +160,11 @@ def configure_jev(cfg):
 def scan_settings(cfg, persist):
     """config.json's skillscan block plus --allow-skill / --scan-llm; flags are saved only when applying."""
     sc = dict(cfg.get("skillscan") or {})
-    names = FLAGS.get("--allow-skill")
-    if isinstance(names, str):
+    if names := FLAGS.get("--allow-skill"):
         sc["allow"] = sorted(set(sc.get("allow") or []) | {n.strip() for n in names.split(",") if n.strip()})
-    llm = FLAGS.get("--scan-llm")
-    if isinstance(llm, str):
-        sc["llm"] = llm.strip().lower() in ON_WORDS
-    days = FLAGS.get("--quarantine-days")
-    if isinstance(days, str):
+    if llm := FLAGS.get("--scan-llm"):
+        sc["llm"] = llm in ON_WORDS
+    if days := FLAGS.get("--quarantine-days"):
         sc["quarantine_days"] = int(days)
     if persist and sc != (cfg.get("skillscan") or {}):
         cfg["skillscan"] = sc
@@ -182,8 +179,7 @@ def scan_settings(cfg, persist):
 def link_settings(cfg, persist):
     """config.json skills.catalog_only plus --catalog-only (`none` clears it); saved only when applying."""
     sk = dict(cfg.get("skills") or {})
-    value = FLAGS.get("--catalog-only")
-    if isinstance(value, str):
+    if value := FLAGS.get("--catalog-only"):
         sk["catalog_only"] = [] if value.strip().lower() == "none" else catalog.parse_patterns(value)
         names = hub.catalog_only_matches(sk["catalog_only"])
         say(f"  Catalog-only: {len(names)} hub skill(s) match {', '.join(sk['catalog_only']) or '(no pattern)'}"
@@ -326,7 +322,7 @@ def extras(providers, cfg, changed):
 
 def remote_workdir(cfg):
     wd = FLAGS.get("--workdir")
-    return str(Path(wd).expanduser().resolve()) if isinstance(wd, str) else (cfg.get("remote_workdir") or str(P.REPO))
+    return str(Path(wd).expanduser().resolve()) if wd else (cfg.get("remote_workdir") or str(P.REPO))
 
 
 def next_steps(providers, failed, changed):
@@ -386,8 +382,7 @@ def set_claude_models(main, sub):
 
 def apply_model_settings():
     """--main / --subagent-model / --auto; the exit status when they were the whole command, None when a check follows."""
-    main, sub = (FLAGS.get(f) if isinstance(FLAGS.get(f), str) else None for f in ("--main", "--subagent-model"))
-    auto = FLAGS.get("--auto") if isinstance(FLAGS.get("--auto"), str) else None
+    main, sub, auto = (FLAGS.get(f) for f in ("--main", "--subagent-model", "--auto"))
     check_follows = "--discover" in FLAGS
     if main or sub:
         code = set_claude_models(main and main.strip().lower(), sub and sub.strip().lower())
@@ -584,9 +579,7 @@ def run_setup():
             say(f"  Removed the plaintext key from {p.name}.")
     failed, changes = connect(providers, cfg)
     if not DRY and set(off) & set(providers):
-        cfg = load_config()
-        cfg["disconnected"] = [p for p in off if p not in providers]
-        save_config(cfg)
+        save_disconnected([p for p in off if p not in providers])
     failed += extras(providers, load_config() if not DRY else cfg, changes > 0)
     next_steps(providers, failed, changes > 0)
     return 1 if failed else 0
@@ -623,7 +616,7 @@ def drop_remote_folder(name):
 def change_remote_folders():
     """Applies --remove-folder, then --add-folder, before the services are (re)created; False on a bad value."""
     add, drop = FLAGS.get("--add-folder"), FLAGS.get("--remove-folder")
-    return (not isinstance(drop, str) or drop_remote_folder(drop)) and (not isinstance(add, str) or add_remote_folder(add))
+    return (not drop or drop_remote_folder(drop)) and (not add or add_remote_folder(add))
 
 
 def run_remote():
@@ -644,9 +637,9 @@ def run_remote():
         return 1
     if not change_remote_folders():
         return 1
-    name = FLAGS.get("--name") if isinstance(FLAGS.get("--name"), str) else (cfg.get("remote_name") or P.hostname())
+    name = FLAGS.get("--name") or cfg.get("remote_name") or P.hostname()
     start = FLAGS.get("--start-session")
-    start = start.strip().lower() in ON_WORDS if isinstance(start, str) else None  # None: the saved choice
+    start = start in ON_WORDS if start else None  # None: the saved choice
     return 1 if report(remote.setup(name, providers, apply=not DRY, workdir=remote_workdir(cfg), start_session=start)) else 0
 
 

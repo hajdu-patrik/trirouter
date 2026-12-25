@@ -399,7 +399,7 @@ def test_maybe_retrain_respects_the_env_switch_and_never_raises(log, state, monk
     assert distill.maybe_retrain(now=1.0) is None and not distill.model_file().exists()
     monkeypatch.delenv("ROUTER_DISTILLED")
     monkeypatch.setattr(distill, "train", lambda **k: 1 / 0)
-    assert distill.maybe_retrain(now=2.0, force=True) is None
+    assert distill.maybe_retrain(now=2.0 + distill.CHECK_INTERVAL_S) is None
 
 
 def test_discovery_job_can_not_be_broken_by_learning(monkeypatch):

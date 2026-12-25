@@ -23,18 +23,23 @@ class HotReloader:
         self._checked_at = 0.0
 
     def _signature(self):
-        root = self.root.resolve()
-        files = [*self.root.glob("*.py"), *self.root.glob("config/*.json")]
+        """{file: (mtime, size)} from one folder listing each: this runs on every MCP call. A link counts only when it
+        stays inside the package."""
         sig = {}
-        for path in files:
+        for folder, suffix in ((self.root, ".py"), (self.root / "config", ".json")):
             try:
-                resolved = path.resolve()
-                if not resolved.is_relative_to(root):
-                    continue
-                st = resolved.stat()
-            except (OSError, RuntimeError):
+                with os.scandir(folder) as entries:
+                    files = [e for e in entries if e.name.endswith(suffix)]
+            except OSError:
                 continue
-            sig[str(path)] = (st.st_mtime_ns, st.st_size)
+            for entry in files:
+                try:
+                    if entry.is_symlink() and not Path(entry.path).resolve().is_relative_to(self.root.resolve()):
+                        continue
+                    st = entry.stat()
+                except (OSError, RuntimeError):
+                    continue
+                sig[entry.path] = (st.st_mtime_ns, st.st_size)
         return sig
 
     def _purge(self):

@@ -7,7 +7,8 @@ description: Run a task or get an independent second opinion from the Codex (Cha
 
 1. The other model does not see this conversation: write a complete, self-contained prompt (task, relevant file
    names and snippets, expected output shape, the language to answer in) into a NEW uniquely named file under
-   `~/.trirouter/tmp/`. Never put a secret in it; the script deletes the file once read.
+   `~/.trirouter/tmp/`. Never put a secret in it; the script deletes the file once read and
+   refuses a file from anywhere but this folder or the system's temp folder.
 2. Run it from any folder, with `--model` / `--effort` from the [router] context when it names them (else omit them):
    `python ~/.skills/cli-bridge/ask_cli.py codex --model <model> --effort <effort> --prompt-file <file>`
    `python ~/.skills/cli-bridge/ask_cli.py antigravity --model <model> --prompt-file <file>`

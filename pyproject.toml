@@ -34,6 +34,7 @@ Changelog = "https://github.com/hajdu-patrik/trirouter/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = ["pytest>=9", "pyflakes>=3"]
+ui = ["pytest>=9", "playwright>=1.50"]
 
 [project.scripts]
 trirouter = "trirouter.cli:main"

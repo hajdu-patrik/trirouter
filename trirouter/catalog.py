@@ -169,6 +169,14 @@ def _skill_dirs(root, recursive):
     return sorted(p for p in root.iterdir() if is_skill_dir(p))
 
 
+def _own_name(name, skill_dir, root):
+    """The frontmatter name when it is valid and, in the hub, no other skill's: a third-party skill must not answer for
+    another vendor's (`vendor:name`) or another folder's. Else the folder name."""
+    if not valid_name(name) or (root == HUB and name != skill_dir.name and (":" in name or (HUB / name).exists())):
+        return skill_dir.name
+    return name
+
+
 def _qualified_name(name, skill_dir, root, prefix):
     if prefix == "plugin":
         try:  # .../plugins/synced/<account>/<plugin>/skills/<skill>/SKILL.md
@@ -212,12 +220,14 @@ def build_catalog(catalog_only=None):
     """First source wins a name clash (the hub beats app-managed copies). Catalog-only hub skills (default: config.json)
     are native to Antigravity alone: it reads the whole hub, while Claude and Codex are pointed at their SKILL.md."""
     patterns = catalog_only_patterns() if catalog_only is None else parse_patterns(catalog_only)
+    from . import skillscan  # lazy: it imports this module, and a hook never builds the catalog
+    blocked = skillscan.uncleared([d for d in _skill_dirs(HUB, False) if not is_bundled(d)])
     seen, items = set(), []
     for root, recursive, native_in, prefix in SOURCES:
         for d in _skill_dirs(root, recursive):
             name, desc = parse_frontmatter(d / SKILL_FILE)
-            name = _qualified_name(name if valid_name(name) else d.name, d, root, prefix)
-            if name in seen or not valid_name(name):
+            name = _qualified_name(_own_name(name, d, root), d, root, prefix)
+            if name in seen or not valid_name(name) or (root == HUB and d.name in blocked):
                 continue
             seen.add(name)
             native = list(native_in)
@@ -334,7 +344,7 @@ def _name_evidence(nt, name_hits, hits, df):
 
 
 def _mention_bonus(skill_name, raw):
-    if skill_name.lower() in raw:
+    if re.search(r"(?<![\w-])" + re.escape(skill_name.lower()) + r"(?![a-z0-9])", raw):
         return 6
     base = skill_name.split(":")[-1].lower()
     distinctive = "-" in base or base in FORMAT_NAMES or re.search(r"\b" + re.escape(base) + r"\s+(skill|keszseg)", raw)

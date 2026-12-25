@@ -2,11 +2,11 @@
 import json
 from pathlib import Path
 
-from . import catalog, core
+from . import catalog, core, platforms
 
 MAX_SKILL_CHARS = 20000
 MAX_SKILL_LIMIT = 100
-VALID_PROVIDERS = frozenset({"claude-chat", "claude", "codex", "antigravity"})
+PROVIDERS = ("claude-chat", *platforms.PROVIDER_NAMES)
 
 TOOLS = [
     {"name": "route_prompt",
@@ -15,7 +15,7 @@ TOOLS = [
                     "skill's instructions. Follow the returned instructions.",
      "inputSchema": {"type": "object", "required": ["prompt"], "properties": {
          "prompt": {"type": "string", "description": "The user's request, verbatim."},
-         "provider": {"type": "string", "enum": ["claude-chat", "claude", "codex", "antigravity"],
+         "provider": {"type": "string", "enum": list(PROVIDERS),
                       "description": "Which tool is asking (default claude-chat: Claude desktop Chat/Cowork)."}}}},
     {"name": "list_skills",
      "description": "List skills available on this machine (shared hub + every tool's own skills), best matches first.",
@@ -46,8 +46,8 @@ def read_skill(entry):
 def tool_route_prompt(args):
     prompt = str(args.get("prompt", "")).strip()
     provider = args.get("provider") or "claude-chat"
-    if not isinstance(provider, str) or provider not in VALID_PROVIDERS:
-        return f"Unknown provider {provider!r} (expected one of {', '.join(sorted(VALID_PROVIDERS))}).", True
+    if not isinstance(provider, str) or provider not in PROVIDERS:
+        return f"Unknown provider {provider!r} (expected one of {', '.join(sorted(PROVIDERS))}).", True
     if not prompt:
         return "Empty prompt - nothing to route.", True
     d, text, _, error = core.route(prompt, provider)
@@ -70,7 +70,7 @@ def tool_list_skills(args):
     except (TypeError, ValueError):
         limit = 20
     limit = max(1, min(limit, MAX_SKILL_LIMIT))
-    q = str(args.get("query") or "").strip()
+    q = core.clip(str(args.get("query") or "").strip())
     items = [s for _, s in catalog.prefilter(q, cat, limit, min_score=0.5)] if q else cat[:limit]
     if not items:
         return "No matching skill.", False

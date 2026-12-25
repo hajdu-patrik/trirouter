@@ -106,7 +106,7 @@ handed to another. Before a third-party skill is linked, [SkillSpector](https://
 linked, `DO_NOT_INSTALL` skills are listed once and you choose which go to quarantine (`~/.trirouter/quarantine`,
 deleted after 3 days; `trirouter quarantine` lists and restores them). Static analysis flags legitimate skills
 too (7 of the 19 `anthropics/skills`), hence the question; `--allow-skill` and `--accept-flagged` remember your
-answer. `--catalog-only=gke-*` keeps rarely used skills out of every session while the router still finds them.
+answer. `"skillscan": {"strict": true}` in `config.json` also blocks every skill that was not scanned. `--catalog-only=gke-*` keeps rarely used skills out of every session while the router still finds them.
 
 ## Configuration
 
@@ -129,7 +129,8 @@ answer. `--catalog-only=gke-*` keeps rarely used skills out of every session whi
 
 The other knobs (`ROUTER_MIN_CONFIDENCE`, `ROUTER_QUEUE_TTL_MIN`, `ROUTER_QUEUE_IDLE_MIN`, `ROUTER_CONTINUATION_TTL_MIN`,
 `ROUTER_SKILL_CANDIDATES`, `ROUTER_DESTRUCTIVE_THRESHOLD`, `ROUTER_LONG_CONTEXT_THRESHOLD`, `TYPESAFE_API_URL`,
-`JEV_MODEL`, `JEV_OPENROUTER_URL`, `JEV_OPENROUTER_MODEL`) are read at the top of `core.py` and `queue_state.py`.
+`JEV_MODEL`, `JEV_OPENROUTER_URL`, `JEV_OPENROUTER_MODEL`) are read at the top of `core.py` and `queue_state.py`. An API
+address outside TypeSafe, OpenRouter and this computer also needs `TRIROUTER_ALLOW_CUSTOM_JEV_URL=1`.
 
 ## Guides
 

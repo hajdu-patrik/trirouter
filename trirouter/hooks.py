@@ -131,11 +131,6 @@ def render(text, hook_event_name, provider):
     return json.dumps({"hookSpecificOutput": {"hookEventName": hook_event_name, "additionalContext": text}})
 
 
-def _print(out):
-    if out:
-        print(out)
-
-
 def _json_object(raw, default=None):
     """The host's JSON input as a dict; `default` when it is not one."""
     try:
@@ -388,7 +383,7 @@ def remember_agent_budget(payload, d):
     prompt_id = _text(payload.get("prompt_id"))
     if prompt_id:
         queue_state.remember_prompt(core.STATE_DIR, prompt_id, {
-            "budget": agent_budget(d), "agent": d.get("target_agent"),
+            "budget": agent_budget(d),
             "family": core.claude_family(d.get("target_model")) if d.get("target_agent") else None})
 
 
@@ -579,7 +574,8 @@ def main(argv=None):
         print("Usage: python -m trirouter.hooks <claude|codex|antigravity> <hook_event_name> [--cloud-only]", file=sys.stderr)
     elif not cloud_only or core.is_cloud():  # locally the global hook already runs
         provider, hook_event_name = args
-        _print(handle(provider, hook_event_name, sys.stdin.buffer.read()))
+        if out := handle(provider, hook_event_name, sys.stdin.buffer.read()):
+            print(out)
     return 0
 
 

@@ -75,3 +75,18 @@ def test_resource_and_prompt_lists_are_empty_not_errors():
     for method, key in mcp_server.EMPTY_LISTS.items():
         assert mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": method})["result"] == {key: []}
     assert mcp_server.handle({"jsonrpc": "2.0", "id": 2, "method": "nope/list"})["error"]["code"] == -32601
+
+
+def test_the_scan_sees_added_and_removed_files_and_ignores_links_out_of_the_package(pkg, tmp_path):
+    reloader = HotReloader("hotpkg", pkg, "tools")
+    assert reloader.current().STAMP == 1 and not reloader.stale()
+    (pkg / "extra.py").write_text("X = 1\n")
+    assert reloader.stale() and reloader.current() and not reloader.stale()
+    (pkg / "extra.py").unlink()
+    assert reloader.stale() and reloader.current() and not reloader.stale()
+    (tmp_path / "outside.py").write_text("X = 1\n")
+    try:
+        os.symlink(tmp_path / "outside.py", pkg / "linked.py")
+    except OSError:
+        pytest.skip("no right to create symbolic links here")
+    assert not reloader.stale()

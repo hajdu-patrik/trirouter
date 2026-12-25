@@ -4,7 +4,7 @@ import json
 import pytest
 from skillscan_helpers import REPORTS, all_of, apply_act, make_skills
 
-from trirouter import cli, hub, platforms as P, skillscan
+from trirouter import catalog, cli, hub, platforms as P, skillscan
 
 
 def test_do_not_install_is_quarantined_on_yes_and_caution_is_linked(tmp_path, scans, capsys):
@@ -150,6 +150,24 @@ def test_hub_links_neither_blocked_nor_scans_bundled_skills(tmp_path, scans, mon
     hub.cmd_link()
     assert sorted(p.name for p in claude.iterdir()) == ["bundled", "fine"]
     assert "bundled" not in scans
+
+
+@pytest.mark.parametrize("strict,names", [(False, ["evil", "fine", "kept", "new"]), (True, ["fine", "kept"])])
+def test_strict_mode_keeps_uncleared_skills_out_of_the_catalog(tmp_path, scans, monkeypatch, strict, names):
+    """A skill that is not linked must not reach the tools through the router's catalog or the MCP server either."""
+    hub_dir, config = tmp_path / ".skills", tmp_path / "config.json"
+    make_skills(hub_dir, "evil", "fine", "kept", "new")
+    config.write_text(json.dumps({"skillscan": {"strict": strict, "allow": ["kept"]}}), encoding="utf-8")
+    monkeypatch.setattr(skillscan, "CONFIG", config)
+    monkeypatch.setattr(catalog, "HUB", hub_dir)
+    monkeypatch.setattr(catalog, "SOURCES", [(hub_dir, False, catalog.PROVIDERS, None)])
+    skillscan.gate([hub_dir / "evil", hub_dir / "fine"], apply_act, True, strict=strict)  # "new" came later
+    assert sorted(s["name"] for s in catalog.build_catalog(())) == names
+
+
+def test_a_skill_named_like_a_sidecar_never_takes_its_namesakes_place(scans):
+    foo = skillscan._quarantine_dest("foo")
+    assert skillscan.sidecar(foo).name == "foo.json" != skillscan._quarantine_dest("foo.json").name
 
 
 def test_scan_flags_are_remembered_only_when_applied(tmp_path, monkeypatch):

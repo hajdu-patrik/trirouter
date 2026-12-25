@@ -1,5 +1,6 @@
-"""Repository root on sys.path, and the user's ROUTER_* settings dropped before trirouter reads
-them at import: the tests run with the defaults, as in CI."""
+"""Repository root on sys.path, and inherited settings dropped before trirouter reads them at import: the user's
+ROUTER_* (the tests run with the defaults, as in CI) and git's GIT_DIR, which a commit hook in a linked worktree gets
+and which would turn every `git -C <temporary repo>` of a test into a change of the real repository."""
 import os
 import sys
 from pathlib import Path
@@ -8,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-for _name in [n for n in os.environ if n.startswith("ROUTER_")]:
+for _name in [n for n in os.environ if n.startswith(("ROUTER_", "GIT_"))]:
     del os.environ[_name]
 
 

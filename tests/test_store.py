@@ -241,3 +241,18 @@ def test_concurrent_updates_are_all_kept(tmp_path, monkeypatch):
         t.join()
     assert s.get(tmp_path, "k")["n"] == 40
     assert [p.name for p in s.path(tmp_path).parent.iterdir()] == ["counter.json"]  # no lock, no moved lock file left
+
+
+def test_load_skips_its_own_last_write_but_sees_every_foreign_one(tmp_path, monkeypatch):
+    """The daemon serves all sessions while command hooks of other processes write the same file."""
+    path, reads, real = tmp_path / "s.json", [], store.P.read_json
+    monkeypatch.setattr(store.P, "read_json", lambda *a, **k: reads.append(1) or real(*a, **k))
+    store.save(path, {"n": [1]})
+    mine = store.load(path)
+    assert mine == {"n": [1]} and not reads
+    mine["n"].append("a caller's own change")
+    assert store.load(path) == {"n": [1]}
+    store.P.atomic_write(path, '{"n": [2]}')  # as another process does it: a new file under the same name, same size
+    assert store.load(path) == {"n": [2]} and reads
+    path.unlink()
+    assert store.load(path) == {}

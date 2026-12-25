@@ -15,13 +15,14 @@ TIMEOUT_S = int(os.environ.get("CLI_BRIDGE_TIMEOUT", "600"))
 MAX_PROMPT_BYTES = 512 * 1024
 FALLBACK = {"agy": Path(os.environ.get("LOCALAPPDATA", "")) / "agy" / "bin" / "agy.exe"}
 OPTION_RE = re.compile(r"[A-Za-z0-9_.:/-]+")  # a model or effort name reaches the CLI as an argument: one plain word
-_SENSITIVE_NAMES = frozenset({"config.json", "daemon.json", ".env", "id_rsa", "id_ed25519"})
-_SENSITIVE_DIRS = frozenset({".ssh", ".aws", ".gnupg", ".kube"})
+if os.name == "nt":
+    # shutil.which and cmd.exe try the current folder first: a cloned repo could plant a codex.cmd or node.exe there
+    os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
 
 
 def find(exe):
     found = shutil.which(exe)
-    if found:
+    if found and os.path.isabs(found):  # Python before 3.12 still answers with the current folder's
         return found
     fb = FALLBACK.get(exe)
     return str(fb) if fb and fb.is_file() else None
@@ -68,31 +69,13 @@ def _is_temp_prompt_file(path):
     return False
 
 
-def _path_is_sensitive(path):
-    parts = [p.lower() for p in path.parts]
-    name = path.name.lower()
-    if name in _SENSITIVE_NAMES or name.startswith(".env."):
-        return True
-    return any(p in _SENSITIVE_DIRS for p in parts[:-1]) or name in _SENSITIVE_DIRS
-
-
-def _is_sensitive_path(path):
-    """True when `path` (or its symlink target) names a credential/config file or lives inside a secret directory."""
-    path = Path(path)
-    if _path_is_sensitive(path):
-        return True
-    try:
-        return _path_is_sensitive(path.resolve(strict=False))
-    except (OSError, RuntimeError):
-        return True
-
-
 def read_prompt(prompt_file):
-    """The prompt text: the file's content (removed once read only when inside a temp folder), else stdin."""
+    """The prompt text: the file's content (removed once read), else stdin. Only a temp file is ever read: it goes to
+    another vendor, so an injected `--prompt-file ~/.ssh/id_rsa` must fail."""
     if prompt_file:
         prompt_file = Path(prompt_file)
-        if _is_sensitive_path(prompt_file):
-            raise OSError(f"refusing to read sensitive path: {prompt_file}")
+        if not _is_temp_prompt_file(prompt_file):
+            raise OSError(f"only files in ~/.trirouter/tmp or the system's temp folder are read, not {prompt_file}")
         resolved = prompt_file.resolve(strict=True)
         st = resolved.stat()
         if not stat.S_ISREG(st.st_mode):
@@ -105,7 +88,7 @@ def read_prompt(prompt_file):
         data = sys.stdin.buffer.read(MAX_PROMPT_BYTES + 1)
     if len(data) > MAX_PROMPT_BYTES:
         raise OSError("prompt exceeds 512 KiB limit")
-    if prompt_file and _is_temp_prompt_file(prompt_file):
+    if prompt_file:
         prompt_file.unlink()
     return data.decode("utf-8-sig", errors="replace").replace("\x00", "").strip()
 
@@ -125,6 +108,9 @@ def main():
     if not exe:
         print(f"cli-bridge: '{exe_name}' is not installed / not on PATH.", file=sys.stderr)
         return 2
+    if exe_name == "agy" and exe.lower().endswith((".cmd", ".bat")):  # the prompt is an argument: cmd.exe would parse it
+        print(f"cli-bridge: {exe} is a batch file; the prompt can only be passed safely to agy.exe.", file=sys.stderr)
+        return 2
     try:
         prompt = read_prompt(a.prompt_file)
     except OSError as exc:
@@ -142,6 +128,9 @@ def main():
     except subprocess.TimeoutExpired:
         print(f"cli-bridge: {exe_name} timed out ({TIMEOUT_S} s).", file=sys.stderr)
         return 3
+    except OSError as exc:  # e.g. a prompt longer than a Windows command line (about 32,000 characters)
+        print(f"cli-bridge: cannot start {exe_name}: {exc}", file=sys.stderr)
+        return 2
     sys.stdout.buffer.write(r.stdout)
     if r.returncode:
         sys.stderr.buffer.write(r.stderr[-4000:])

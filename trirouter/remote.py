@@ -331,12 +331,12 @@ def claude_trusts(folder):
     return any(norm(k) == norm(folder) and v.get("hasTrustDialogAccepted") for k, v in projects.items())
 
 
-def _launchd_plist(name, claude, workdir, args=None, label=LAUNCHD_LABEL, log=LOG):
+def _launchd_plist(claude, workdir, args, label=LAUNCHD_LABEL, log=LOG):
     """PATH is copied from this process so an npm/Homebrew/nvm `claude` script finds node."""
     import plistlib
     return plistlib.dumps({
         "Label": label,
-        "ProgramArguments": [str(claude), *(args or ["remote-control", "--name", str(name)])],
+        "ProgramArguments": [str(claude), *args],
         "WorkingDirectory": str(workdir),
         "EnvironmentVariables": {"PATH": os.environ.get("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")},
         "RunAtLoad": True,
@@ -359,9 +359,8 @@ def _sd_quote(value, dollar=True):
     return f'"{value}"'
 
 
-def _systemd_unit(name, claude, workdir, args=None):
+def _systemd_unit(name, claude, workdir, args):
     path = os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin")
-    args = args or ["remote-control", "--name", str(name)]
     argv = " ".join(a if _PLAIN_ARG.match(a) else _sd_quote(a) for a in args)
     return f"""[Unit]
 Description=Claude Code Remote Control ({_one_line(name).replace("%", "%%")})
@@ -378,12 +377,12 @@ WantedBy=default.target
 """
 
 
-def _setup_launchd(name, claude, workdir, args, key):
+def _setup_launchd(claude, workdir, args, key):
     label, plist = _launchd_service(key)
     log = LOG.with_name(f"claude-remote-{key}.log") if key else LOG
     plist.parent.mkdir(parents=True, exist_ok=True)
     log.parent.mkdir(parents=True, exist_ok=True)  # launchd does not create the log folder
-    P.atomic_write(plist, _launchd_plist(name, claude, workdir, args, label, log))
+    P.atomic_write(plist, _launchd_plist(claude, workdir, args, label, log))
     domain = f"gui/{os.getuid()}"
     P.run(["launchctl", "bootout", f"{domain}/{label}"])  # fails harmlessly when not loaded
     code, out = 1, ""
@@ -416,7 +415,7 @@ def _setup_claude(name, claude, workdir, args, key=""):
         code, out = _win_loop(_folder_task(key), _folder_script(key), workdir, f'{prefix}"{cmd_exe}" {cmd_args}',
                               cmd_args)
     elif P.IS_MAC:
-        code, out = _setup_launchd(name, claude, workdir, args, key)
+        code, out = _setup_launchd(claude, workdir, args, key)
     else:
         code, out = _setup_systemd(name, claude, workdir, args, key)
     return code == 0, out
@@ -539,7 +538,7 @@ def setup(name, providers, apply=True, workdir=None, start_session=None):
     return report
 
 
-def codex_connection(minutes=30):
+def codex_connection():
     """(ok, detail) from the newest remote-control status in Codex's logs, or None."""
     import sqlite3
     from urllib.parse import quote
@@ -552,7 +551,7 @@ def codex_connection(minutes=30):
         try:
             rows = con.execute("SELECT feedback_log_body FROM logs WHERE ts > ? AND target LIKE '%remote_control%' "
                                "AND (feedback_log_body LIKE '%next_status=%' OR feedback_log_body LIKE '%failed to connect%') "
-                               "ORDER BY id DESC LIMIT 20", (int(time.time()) - minutes * 60,)).fetchall()
+                               "ORDER BY id DESC LIMIT 20", (int(time.time()) - 30 * 60,)).fetchall()
         finally:
             con.close()
     except sqlite3.Error:

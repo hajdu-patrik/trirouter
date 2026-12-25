@@ -49,6 +49,12 @@ def test_respond_handles_bad_json_batches_and_non_objects(monkeypatch):
     assert mcp_server.respond("3") is None
 
 
+def test_hostile_requests_are_answered_not_fatal(skills):
+    assert mcp_server.respond("[" * 200_000)["error"]["code"] == -32700
+    for name in (["x"], {"a": 1}, None):
+        assert call("tools/call", {"name": name})["error"]["code"] == -32602
+
+
 def test_route_prompt_returns_the_text_the_decision_and_the_skill(skills, monkeypatch):
     decision = {"task": "code", "level": 1, "primary": "main", "skill": "plugin:demo", "lang": "en", "backend": "local",
                 "skill_candidates": ["plugin:demo"], "route_model": "sonnet", "route_effort": "high"}

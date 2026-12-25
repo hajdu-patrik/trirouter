@@ -36,12 +36,10 @@ def test_nobody_to_ask_quarantines_nothing_and_remembers_nothing(tmp_path, scans
 
 
 def test_quarantine_writes_a_sidecar(tmp_path, scans):
-    skillscan.gate(make_skills(tmp_path / ".skills", "evil"), apply_act, apply=True, choose=all_of, days=3)
+    skillscan.gate(make_skills(tmp_path / ".skills", "evil"), apply_act, apply=True, choose=all_of)
     meta = json.loads((skillscan.QUARANTINE / "evil.json").read_text(encoding="utf-8"))
-    assert set(meta) == {"name", "quarantined_at", "purge_after", "risk", "max_severity"}
+    assert set(meta) == {"name", "quarantined_at", "risk", "max_severity"}
     assert meta["name"] == "evil" and meta["risk"] == 100 and meta["max_severity"] == "CRITICAL"
-    when, due = (datetime.strptime(meta[k], "%Y-%m-%dT%H:%M:%SZ") for k in ("quarantined_at", "purge_after"))
-    assert due - when == timedelta(days=3)
 
 
 @pytest.mark.parametrize("text,expected", [("1", {0}), ("1,3", {0, 2}), ("2-4", {1, 2, 3}), (" 1, 3 ,5-6 ", {0, 2, 4, 5}),
@@ -113,7 +111,7 @@ def put(q, name, days_ago, sidecar=True, files=("SKILL.md",)):
         (q / name / f).parent.mkdir(parents=True, exist_ok=True)
         (q / name / f).write_text("x", encoding="utf-8")
     if sidecar:
-        skillscan.write_sidecar(q / name, name.split("@")[0], 100, "HIGH", NOW - timedelta(days=days_ago), 3)
+        skillscan.write_sidecar(q / name, name.split("@")[0], 100, "HIGH", NOW - timedelta(days=days_ago))
     return q / name
 
 
@@ -184,7 +182,7 @@ def test_purge_refuses_a_link_out_of_the_quarantine_folder(q, tmp_path):
         P.link_dir(q / "trap", outside)
     except OSError:
         pytest.skip("cannot create a link here")
-    skillscan.write_sidecar(q / "trap", "trap", 100, "HIGH", NOW - timedelta(days=30), 3)
+    skillscan.write_sidecar(q / "trap", "trap", 100, "HIGH", NOW - timedelta(days=30))
     assert not skillscan.inside_quarantine(q / "trap")
     assert skillscan.purge_expired(True, now=NOW, days=3, say=None) == []
     assert (outside / "keep.txt").read_text(encoding="utf-8") == "keep"

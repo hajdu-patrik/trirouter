@@ -1,7 +1,9 @@
 """`trirouter sync`: docs/cli.md, the pre-commit hook setting, tab completion, generated agents and the skill catalog
 follow the sources; --check changes nothing; --pre-commit stages and gates. Temporary checkout and home only."""
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -70,6 +72,19 @@ def test_check_reports_and_changes_nothing(checkout, user_home, capsys):
     assert "docs/cli.md: out of date" in out and "core.hooksPath not set" in out and "trirouter sync" in out
     assert (checkout / "docs" / "cli.md").read_text(encoding="utf-8") == "old\n"
     assert subprocess.run(["git", "-C", str(checkout), "config", "--get", "core.hooksPath"]).returncode == 1
+
+
+def test_the_tests_leave_the_repository_whose_commit_hook_runs_them_alone(tmp_path):
+    """In a linked worktree git hands its hooks a GIT_DIR, which outranks `git -C`."""
+    if not HAS_GIT:
+        pytest.skip("needs git")
+    git(tmp_path, "init", "-q", "real")
+    config = tmp_path / "real" / ".git" / "config"
+    before = config.read_bytes()
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", __file__, "-k", "check_reports"],
+                          cwd=ROOT, env={**os.environ, "GIT_DIR": str(config.parent)}, capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout
+    assert config.read_bytes() == before
 
 
 def test_check_passes_on_a_fresh_clone_with_current_files(checkout, user_home, capsys):
@@ -230,6 +245,7 @@ def test_the_test_files_run_side_by_side_and_only_a_failing_one_shows_its_output
     folder = checkout / "tests"
     folder.mkdir()
     (folder / "test_good.py").write_text("def test_fine(): pass\n", encoding="utf-8")
+    (folder / "test_skipped.py").write_text("import pytest\npytest.importorskip('no_such_module')\n", encoding="utf-8")
     said = []
     assert sync._run_tests(said.append) and "all passed" in said[-1] and "1 passed" not in "".join(said)
     (folder / "test_bad.py").write_text("def test_broken(): assert 1 == 2\n", encoding="utf-8")

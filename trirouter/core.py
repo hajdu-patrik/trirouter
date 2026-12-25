@@ -79,10 +79,11 @@ def split_pasted(prompt):
     return (own or prompt), pasted
 
 
-def clip(text, limit=CLASSIFY_MAX_CHARS):
-    """The first and last `limit` characters of a very long text: classification stays fast whatever is pasted
+def clip(text):
+    """The first and last CLASSIFY_MAX_CHARS characters of a very long text: classification stays fast whatever is pasted
     (the destructive check still reads the whole prompt)."""
-    return text if len(text) <= 2 * limit else f"{text[:limit]}\n...\n{text[-limit:]}"
+    n = CLASSIFY_MAX_CHARS
+    return text if len(text) <= 2 * n else f"{text[:n]}\n...\n{text[-n:]}"
 
 
 def language_of(prompt):
@@ -207,46 +208,53 @@ _OBJ = (r"(file|fajl|folder|mappa|director|konyvtar|branch|repo|database|adatbaz
         r"backup|mentes|data|adat|disk|lemez|partition|particio|bucket|cluster|server|szerver|"
         r"container|kontener|volume|project|projekt|everything|mindent|all\b|osszes|program|app\b|"
         r"alkalmazas|package|csomag|photo|foto|kep|document|dokumentum)")
-DESTRUCTIVE_RE = re.compile(
-    r"(\btorol\w*|\btorl\w*|\bdelete\w*|\berase\w*|\bwipe\w*|\bpurge\w*|\bdestroy\w*"
-    r"|\b(remove|eltavolit\w*|tavolits\w*\s+el|uninstall\w*)\b[^.?!\n]{0,40}" + _OBJ +
-    r"|\brm\s+-\w*[rf]|\brmdir\b|\brd\s+/s\b|\bdel\s+/[sqf]|\bremove-item\b|\bclear-content\b|\bformat-volume\b"
-    r"|\bshred\b|\bmkfs\b|\bdd\s+if=[^\n]{1,80}\bof=/dev/"
-    r"|\bchmod\s+-[a-z]*r[a-z]*\s+777\b|\bicacls\b[^\n]{0,60}/grant\s+everyone\b"
-    r"|\bdocker\s+(?:system|volume|container|image)\s+prune\b|\bdocker\s+(?:rm|rmi|volume\s+rm)\b"
-    r"|\bgit\s+push\s+\S+\s+:\S+|\bgit\s+push\b[^\n]{0,40}--delete\b"
-    r"|\bfind\b[^\n]{0,80}\s-delete\b"
-    r"|\b(?:curl|wget)\b[^\n]{0,120}\|\s*(?:ba|z|da)?sh\b"
-    r"|\b(?:iwr|invoke-webrequest|irm|invoke-restmethod)\b[^\n]{0,120}\|\s*(?:iex|invoke-expression)\b"
-    r"|\breg\s+delete\b|\bschtasks\s+/delete\b|\bhelm\s+uninstall\b|\bdiskpart\b|\bcipher\s+/w\b|\bsdelete\b"
-    r"|\b(?:gcloud|az)\b[^\n]{0,60}\bdelete\b"
-    r"|\bterraform\s+destroy\b|\bkubectl\s+delete\b|\baws\s+s3\s+rm\b|\bgh\s+repo\s+delete\b"
-    r"|\bdrop\s+(the\s+)?([\w.]+\s+)?(table|database|schema|collection)|truncate\s+(table\s+)?\w+"
-    r"|\bgit\s+branch\s+(-\w*d\b|--delete\b)|\bgit\s+stash\s+(drop|clear)\b"
-    r"|\buri(tsd|tsuk|tsetek|teni)\s+ki\b[^.?!\n]{0,40}(kuka|lomtar|" + _OBJ + r")"
-    r"|\bempty\s+(the\s+|my\s+)?(trash|recycle\s+bin|bin\b|bucket)"
-    r"|\bszunte(sd|ssd|tni)\s+meg\b[^.?!\n]{0,40}(fiok(ot|om|unk)|profilo(m|t)|elofizetes(t|em|unk))"
-    r"|\b(cancel|close)\s+(my|our)\s+([\w-]+\s+)?(account|subscription)\b"
-    r"|git\s+(reset\s+--hard|clean\s+-\w*f|push\s+\S*\s*(-f\b|--force))|force[- ]?push|force-?szal"
-    r"|\bfelulir\w*|\bird\s+felul\b|\boverwrite\w*"
-    r"|\bforma(t|z)\w*\s+((meg|le)\s+)?(a\s+|az\s+|the\s+)?(\w:?\s+)?(lemez|disk|meghajto|drive|partition|particio)"
-    r"|\bforma(t|z)\w*\s+((meg|le)\s+)?(a\s+|az\s+|the\s+)?[c-z]:\\?(?![\w\\/])"
-    r"|\bkuld(d|jed|jon)?\s+el\b|\belkuld\w*|\bkuld\w*\s+([\w-]+\s+){0,3}(uzenet|e-?mail|level|sms)"
+# The branches share one word start: testing `\b` once per position makes a long pasted log an order of magnitude faster.
+# A plain pattern, compiled (and cached by `re`) at the first prompt: most hook events never need its ~12 ms.
+DESTRUCTIVE_RE = (
+    r"\b(?:torol\w*|torl\w*|delete\w*|erase\w*|wipe\w*|purge\w*|destroy\w*"
+    r"|(remove|eltavolit\w*|tavolits\w*\s+el|uninstall\w*)\b[^.?!\n]{0,40}" + _OBJ +
+    r"|rm\s+-\w*[rf]|rm\s+--(?:recursive|force)\b|rmdir\b|rd\s+/s\b|del\s+/[sqf]|remove-item\b|clear-content\b|format-volume\b"
+    r"|shred\b|mkfs\b|dd\s+if=[^\n]{1,80}\bof=/dev/"
+    r"|chmod\s+-[a-z]*r[a-z]*\s+777\b|icacls\b[^\n]{0,60}/grant\s+everyone\b"
+    r"|docker\s+(?:system|volume|container|image)\s+prune\b|docker\s+(?:rm|rmi|volume\s+rm)\b"
+    r"|docker(?:-|\s+)compose\s+down\b[^\n]{0,60}\s(?:-v\b|--volumes\b)"
+    r"|git\s+push\s+\S+\s+:\S+|git\s+push\b[^\n]{0,40}--delete\b|git\s+push\b[^\n]{0,80}\s(?:-f\b|--force|\+[\w/])"
+    r"|git\s+reset\b[^\n]{0,60}\s--hard\b|git\s+restore\s+\S|git\s+filter-(?:branch|repo)\b|git\s+tag\s+(?:-d\b|--delete\b)"
+    r"|find\b[^\n]{0,80}\s-delete\b"
+    r"|(?:curl|wget)\b[^\n]{0,120}\|\s*(?:sudo\s+(?:-\w+\s+)*)?(?:ba|z|da)?sh\b"
+    r"|(?:ba|z|da)?sh\s+<\(\s*(?:curl|wget)\b|(?:iex|invoke-expression)\b[^\n]{0,40}\b(?:iwr|irm|invoke-webrequest|invoke-restmethod)\b"
+    r"|(?:iwr|invoke-webrequest|irm|invoke-restmethod)\b[^\n]{0,120}\|\s*(?:iex|invoke-expression)\b"
+    r"|reg\s+delete\b|schtasks\s+/delete\b|helm\s+uninstall\b|diskpart\b|cipher\s+/w\b|sdelete\b"
+    r"|(?:gcloud|az)\b[^\n]{0,60}\bdelete\b"
+    r"|terraform\s+destroy\b|kubectl\s+delete\b|aws\s+s3\s+rm\b|gh\s+repo\s+delete\b"
+    r"|terraform\s+apply\b|vercel\s+(?:rm|remove)\b|npm\s+unpublish\b|crontab\s+-r\b|userdel\b"
+    r"|dotnet\s+ef\s+database\s+drop\b|supabase\s+db\s+reset\b|prisma\s+migrate\s+reset\b|flush(?:all|db)\b|dropdatabase\b"
+    r"|drop\s+(the\s+)?([\w.]+\s+)?(table|database|schema|collection)|drop\s+(?:index|view|role)\s+\w"
+    r"|git\s+branch\s+(-\w*d\b|--delete\b)|git\s+stash\s+(drop|clear)\b"
+    r"|uri(tsd|tsuk|tsetek|teni)\s+ki\b[^.?!\n]{0,40}(kuka|lomtar|" + _OBJ + r")"
+    r"|empty\s+(the\s+|my\s+)?(trash|recycle\s+bin|bin\b|bucket)"
+    r"|szunte(sd|ssd|tni)\s+meg\b[^.?!\n]{0,40}(fiok(ot|om|unk)|profilo(m|t)|elofizetes(t|em|unk))"
+    r"|(cancel|close)\s+(my|our)\s+([\w-]+\s+)?(account|subscription)\b"
+    r"|felulir\w*|ird\s+felul\b|overwrite\w*"
+    r"|forma(t|z)\w*\s+((meg|le)\s+)?(a\s+|az\s+|the\s+)?(\w:?\s+)?(lemez|disk|meghajto|drive|partition|particio)"
+    r"|forma(t|z)\w*\s+((meg|le)\s+)?(a\s+|az\s+|the\s+)?[c-z]:\\?(?![\w\\/])"
+    r"|kuld(d|jed|jon)?\s+el\b|elkuld\w*|kuld\w*\s+([\w-]+\s+){0,3}(uzenet|e-?mail|level|sms)"
+    r"|(and|then|and\s+then)\s+send\s+(it|them|this|that|out|off)\b|send\s+(it|them)\s+(out|off|now)\b"
+    r"|send\w*\s[^.?!\n]{0,50}\b(to|by|via)\s+(my\s|him\b|her\b|them\b|the\s+(team|client|customer|boss|group|channel)|\S+@\S+|e-?mail|slack|teams|whatsapp|messenger)"
+    r"|publikal\w*|kozze\b|kozzete\w*|publish\w*|posztol\w*|tweetel\w*|tweet\s+(it|this)"
+    r"|post\w*\s[^.?!\n]{0,30}\b(on|to)\s+(twitter|x\b|linkedin|facebook|instagram|reddit|slack|discord|the\s+blog|my\s+blog)"
+    r"|utal(d|j|jon|ok|junk)\b|atutal\w*|fizes(s|sd|sen)\b|fizesd\s+ki|vasarol(j|d|jon)\b|vegy(el|ed|uk)\s+(meg|egy)"
+    r"|rendeld\s+meg|place\s+(an?\s+)?order|order\s+[\w\s]{1,30}\b(from|on|online)\b|buy\s+(me\s+)?(an?|the|some|\d+)\b"
+    r"|purchase\w*|pay\s+(for|the|my|\$|\d)|transfer\s+(the\s+)?(\$|\d|money|funds|rent|payment|salary)|checkout\b)"
+    r"|truncate\s+(table\s+)?\w+|git\s+(reset\s+--hard|clean\s+-\w*f|push\s+\S*\s*(-f\b|--force))|force[- ]?push|force-?szal"
     r"|send\s+(an?\s+|the\s+|this\s+|that\s+)?(e-?mail|message|mail|dm|sms|invite|text)"
-    r"|\b(and|then|and\s+then)\s+send\s+(it|them|this|that|out|off)\b|\bsend\s+(it|them)\s+(out|off|now)\b"
-    r"|\bsend\w*\s[^.?!\n]{0,50}\b(to|by|via)\s+(my\s|him\b|her\b|them\b|the\s+(team|client|customer|boss|group|channel)|\S+@\S+|e-?mail|slack|teams|whatsapp|messenger)"
-    r"|\bpublikal\w*|\bkozze\b|\bkozzete\w*|\bpublish\w*|\bposztol\w*|\btweetel\w*|\btweet\s+(it|this)"
-    r"|\bpost\w*\s[^.?!\n]{0,30}\b(on|to)\s+(twitter|x\b|linkedin|facebook|instagram|reddit|slack|discord|the\s+blog|my\s+blog)"
-    r"|\butal(d|j|jon|ok|junk)\b|\batutal\w*|\bfizes(s|sd|sen)\b|\bfizesd\s+ki|\bvasarol(j|d|jon)\b|\bvegy(el|ed|uk)\s+(meg|egy)"
-    r"|\brendeld\s+meg|\bplace\s+(an?\s+)?order|\border\s+[\w\s]{1,30}\b(from|on|online)\b|\bbuy\s+(me\s+)?(an?|the|some|\d+)\b"
-    r"|\bpurchase\w*|\bpay\s+(for|the|my|\$|\d)|\btransfer\s+(the\s+)?(\$|\d|money|funds|rent|payment|salary)|\bcheckout\b)"
 )
 
 
 @functools.lru_cache(maxsize=16)
 def is_destructive(prompt):
     """Memoised: route() and the local classifier both scan the whole prompt."""
-    return bool(DESTRUCTIVE_RE.search(lang.fold(prompt)))
+    return bool(re.search(DESTRUCTIVE_RE, lang.fold(prompt)))
 
 
 # Writing a draft for the user (an email, a letter) is harmless; sending it is not. The destructive regex still
@@ -1417,7 +1425,7 @@ def route(prompt, provider, backend=None, session_model=None, previous=None):
         candidates, by_name = [], {}  # a one-liner or a follow-up needs no skill: keep the injected text minimal
     answers, error = _route_answers(own, pasted, candidates, effort, models, fast, backend, pre_local)
     if fast == "distilled":
-        _apply_distilled(answers, own, effort, pred=pre_distilled)
+        _apply_distilled(answers, own, effort, pre_distilled)
     d = decide(answers, routes, by_name, prompt=own)
     if inline_reason:
         force_inline(d, inline_reason)
@@ -1474,12 +1482,9 @@ def _needs_jev(own, a, candidates):
             or a["long_context"]["noul"] >= LONG_CTX_T)
 
 
-def _apply_distilled(answers, own, effort, pred=None):
+def _apply_distilled(answers, own, effort, p):
     """Fast path 'distilled': the model's task and difficulty replace the keyword classifier's. Its confidence is
     that of the tier the pair routes to, which is what was calibrated against JEV."""
-    p = _distilled_prediction(own) if pred is None else pred
-    if p is None:
-        return
     answers["task"] = {"choice": p["task"], "confidence": max(p["task_p"], p["conf"])}
     answers["difficulty"] = {"score": p["level"], "confidence": max(p["level_p"], p["conf"])}
     answers["agents"] = local_agents_answer(lang.fold(own), p["level"])

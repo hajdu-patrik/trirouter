@@ -31,8 +31,8 @@ def detect(text):
         return "hu"
     hu_chars = sum(1 for c in text if c in HU_CHARS)
     words = [w.lower() for w in _WORD_RE.findall(text)]
-    hu = sum(1 for w in words if w in HU_WORDS and w not in EN_WORDS) + 2 * min(hu_chars, 5)
-    en = sum(1 for w in words if w in EN_WORDS and w not in HU_WORDS)
+    hu = sum(1 for w in words if w in HU_WORDS) + 2 * min(hu_chars, 5)
+    en = sum(1 for w in words if w in EN_WORDS)
     return "en" if en > hu else "hu"
 
 
@@ -44,7 +44,7 @@ def fold(text):
     if s.isascii():  # nothing to strip: a huge pasted log costs one lower()
         return s.lower()
     t = unicodedata.normalize("NFKD", _ZERO_WIDTH_RE.sub("", s).lower())
-    return _ZERO_WIDTH_RE.sub("", "".join(c for c in t if not unicodedata.combining(c)))
+    return "".join(c for c in t if not unicodedata.combining(c))
 
 
 def respond_line(lang):

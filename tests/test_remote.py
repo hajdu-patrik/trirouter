@@ -52,13 +52,12 @@ def test_windows_loop_runs_the_connection_only_server(help_text, monkeypatch, tm
 
 def test_launchd_and_systemd_get_the_same_arguments(help_text):
     args = remote.claude_rc_args("claude", "My PC")
-    plist = plistlib.loads(remote._launchd_plist("My PC", "/usr/local/bin/claude", "/Users/x/code", args))
+    plist = plistlib.loads(remote._launchd_plist("/usr/local/bin/claude", "/Users/x/code", args))
     assert plist["ProgramArguments"] == ["/usr/local/bin/claude", *args] and plist["KeepAlive"] is True
     unit = remote._systemd_unit("My PC", "/usr/bin/claude", "/home/x/code", args)
     assert ('ExecStart="/usr/bin/claude" remote-control --no-create-session-in-dir '
             '--remote-control-session-name-prefix "My PC"\n') in unit
-    assert "remote-control --name Box\n" in remote._systemd_unit("Box", "/usr/bin/claude", "/home/x")  # the default
-    assert 'remote-control --name "50%% $$off"\n' in remote._systemd_unit("50% $off", "/usr/bin/claude", "/home/x")
+    assert 'remote-control --name "50%% $$off"\n' in remote._systemd_unit("50% $off", "/usr/bin/claude", "/home/x", ["remote-control", "--name", "50% $off"])
 
 
 def test_the_choice_is_saved_and_reused(help_text, monkeypatch, tmp_path):

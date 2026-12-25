@@ -40,20 +40,10 @@ class FileLock:
                 return False
             with os.fdopen(fd, "w") as f:
                 f.write(self.token)
-            self._identity = self._identity_of(self.path)
+            self._identity = P.file_identity(self.path)
             self.held = True
             return True
         return False
-
-    @staticmethod
-    def _identity_of(path):
-        """Which file `path` is, without opening it: a virus scanner makes the first read of a new file take ~10 ms. The
-        modification time tells a taker's file, always `stale_s` younger, from ours when the inode is re-used."""
-        try:
-            st = os.stat(path)
-        except OSError:
-            return None
-        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
 
     def _stale(self):
         try:
@@ -85,7 +75,7 @@ class FileLock:
 
     def release(self):
         """Moves the file to a name only this object knows, then checks and removes it there (check-then-unlink leaves a
-        window for a taker); another file, a taker's after a stale takeover, is moved straight back."""
+        window for a taker); a taker's file (its time differs even when the inode is re-used) is moved straight back."""
         if not self.held:
             return
         self.held = False
@@ -94,7 +84,7 @@ class FileLock:
         except OSError:
             return
         try:
-            if self._identity and self._identity_of(self._aside) == self._identity:
+            if self._identity and P.file_identity(self._aside) == self._identity:
                 os.unlink(self._aside)
             else:
                 os.replace(self._aside, self.path)
@@ -111,13 +101,21 @@ class FileLock:
         self.release()
 
 
+_WRITTEN = {}  # path -> (identity, JSON text) of this process's last write: the daemon never re-reads its own file
+
+
 def load(path):
+    identity, text = _WRITTEN.get(str(path), (None, None))
+    if identity and identity == P.file_identity(path):
+        return json.loads(text)
     return P.read_json(path, {}, kind=dict)
 
 
 def save(path, data):
+    """No fsync: this state is only worth something while the sessions it describes run."""
+    text = json.dumps(data)
     try:
-        P.atomic_write(path, json.dumps(data), mode=0o600)
+        _WRITTEN[str(path)] = P.atomic_write(path, text, mode=0o600, durable=False), text
     except OSError:
         pass
 

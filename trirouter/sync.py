@@ -22,8 +22,8 @@ def is_checkout():
     return (REPO / ".git").exists() and (REPO / "docs").is_dir()
 
 
-def git(*args, timeout=30):
-    return P.run(["git", "-C", str(REPO), *args], timeout=timeout)
+def git(*args):
+    return P.run(["git", "-C", str(REPO), *args], timeout=30)
 
 
 def _docs(apply):
@@ -120,11 +120,11 @@ def _skill_catalog(apply):
              f"out of date ({len(have)} listed, {len(want)} found)")]
 
 
-def items(apply, user=True, repo=None):
+def items(apply, repo=None):
     """Runs every item; [(label, stale, detail)]. A failing item is reported, never raised."""
     repo = is_checkout() if repo is None else repo
     steps = ([("docs/cli.md", _docs), ("pre-commit hook", _git_hook)] if repo else []) + \
-            ([("tab completion", _completion), ("worker agents", _agents), ("skill catalog", _skill_catalog)] if user else [])
+            [("tab completion", _completion), ("worker agents", _agents), ("skill catalog", _skill_catalog)]
     out = []
     for label, step in steps:
         try:
@@ -136,10 +136,7 @@ def items(apply, user=True, repo=None):
 
 def user_side():
     """The daily background check: completion scripts, agents and the skill catalog, silently. Never raises."""
-    try:
-        items(apply=True, user=True, repo=False)
-    except Exception:  # noqa: BLE001
-        pass
+    items(apply=True, repo=False)
 
 
 def show(lines, apply, say):
@@ -204,7 +201,7 @@ def _run_tests(say):
     failed = []
     with ThreadPoolExecutor(P.WORKERS) as pool:
         for path, done in pool.map(run, files):
-            if done.returncode:
+            if done.returncode not in (0, 5):  # 5: the whole file was skipped, e.g. no Playwright here
                 failed.append(path.name)
                 say(f"\n{(done.stdout + done.stderr).strip()}")
     say(f"  failed: {', '.join(failed)}" if failed else "  all passed")

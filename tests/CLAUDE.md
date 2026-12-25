@@ -10,4 +10,5 @@ the real home, `~/.trirouter`, `~/.claude`, a real CLI or the network.
   is a fake backend. Shared fixtures go into `conftest.py`, plain helpers into a module such as `skillscan_helpers.py`;
   never import a fixture from another test module.
 - The test name says what it checks; a comment only says why. `test_policy.py` checks the model policy across
-  `config/*.json`, `test_cli_manual.py` that `docs/cli.md` matches `manual.py`.
+  `config/*.json`, `test_site_browser.py` drives the project page in Chromium, Firefox and WebKit (`pip install -e .[ui]`,
+  `python -m playwright install`; skipped without them, `.github/workflows/site.yml` runs it), `test_cli_manual.py` that `docs/cli.md` matches `manual.py`.

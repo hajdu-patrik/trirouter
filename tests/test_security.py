@@ -208,15 +208,16 @@ def test_ask_cli_deletes_only_temp_prompt_files_and_sets_codex_readonly(tmp_path
     argv, _ = ask.build("codex", "codex", "gpt-5.6-terra", "high", "hello")
     assert "-s" in argv and argv[argv.index("-s") + 1] == "read-only"
 
-    # A file outside temp folders must NOT be deleted when passed to --prompt-file.
+    # A file outside the temp folders is neither read (it would go to another vendor) nor deleted.
     monkeypatch.setenv("TRIROUTER_HOME", str(tmp_path / "state"))
     os_tmp = tmp_path / "ostmp"
     os_tmp.mkdir()
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(os_tmp))
     precious = tmp_path / "precious.txt"
     precious.write_text("keep me", encoding="utf-8")
-    assert ask.read_prompt(precious) == "keep me"
-    assert precious.exists()
+    with pytest.raises(OSError, match="only files in"):
+        ask.read_prompt(precious)
+    assert precious.read_text(encoding="utf-8") == "keep me"
 
     # A regular file inside TRIROUTER_HOME/tmp IS cleaned up as documented.
     temp_dir = tmp_path / "state" / "tmp"
@@ -394,19 +395,22 @@ def test_discovery_probe_codex_readonly_and_antigravity_ascii_slugs(monkeypatch)
         discovery.list_antigravity("agy")
 
 
-def test_ask_cli_prompt_limits_sensitive_paths_nulls_and_plain_word(tmp_path):
+def test_ask_cli_prompt_limits_foreign_paths_nulls_and_plain_word(tmp_path, monkeypatch):
     ask = _load_ask_cli()
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
     big = tmp_path / "big.txt"
     big.write_bytes(b"a" * (ask.MAX_PROMPT_BYTES + 1))
     with pytest.raises(OSError, match="512 KiB"):
         ask.read_prompt(big)
 
-    for rel in ("config.json", "daemon.json", ".env", ".ssh/id_rsa"):
-        p = tmp_path / rel
+    home = tmp_path.parent / f"{tmp_path.name}-home"
+    for rel in (".trirouter/config.json", ".claude/.credentials.json", ".codex/auth.json", ".env", ".ssh/id_rsa", ".npmrc"):
+        p = home / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text("secret", encoding="utf-8")
-        with pytest.raises(OSError, match="sensitive path"):
+        with pytest.raises(OSError, match="only files in"):
             ask.read_prompt(p)
+        assert p.exists()
 
     nul = tmp_path / "with_null.txt"
     nul.write_bytes(b"hello\x00world")
@@ -416,6 +420,31 @@ def test_ask_cli_prompt_limits_sensitive_paths_nulls_and_plain_word(tmp_path):
     for bad in ("mod\u00e9l", "\u043c\u043e\u0434\u0435\u043b\u044c", "-flag"):
         with pytest.raises(argparse.ArgumentTypeError):
             ask.plain_word(bad)
+
+
+def test_ask_cli_reports_a_start_that_fails_and_never_hands_the_prompt_to_cmd(tmp_path, monkeypatch, capsys):
+    ask = _load_ask_cli()
+    monkeypatch.setenv("TRIROUTER_HOME", str(tmp_path))
+    for name in ("ROUTER_MODE", "CLAUDE_CODE_REMOTE"):
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / "tmp").mkdir()
+    started = []
+
+    def too_long(argv, **kw):
+        started.append(argv)
+        raise OSError(206, "The filename or extension is too long")
+    monkeypatch.setattr(ask.subprocess, "run", too_long)
+
+    def bridge(exe):
+        prompt = tmp_path / "tmp" / "p.txt"
+        prompt.write_text("hello & calc", encoding="utf-8")
+        monkeypatch.setattr(ask, "find", lambda name: exe)
+        monkeypatch.setattr("sys.argv", ["ask_cli.py", "antigravity", "--prompt-file", str(prompt)])
+        return ask.main(), capsys.readouterr().err
+    code, err = bridge("C:/bin/agy.CMD")
+    assert code == 2 and "batch file" in err and not started
+    code, err = bridge("C:/bin/agy.exe")
+    assert code == 2 and "cannot start agy" in err and started
 
 
 def test_powershell_quoting_neutralizes_smart_quotes_and_rejects_bad_python_path(monkeypatch):
@@ -465,6 +494,30 @@ def test_windows_link_dir_rejects_exclamation_and_null_byte(tmp_path, monkeypatc
             P.link_dir(tmp_path / bad, tmp_path / "ok")
         with pytest.raises(OSError, match="unsafe junction path"):
             P.link_dir(tmp_path / "ok", tmp_path / bad)
+
+
+def test_skillscan_fingerprint_tells_apart_what_only_looks_alike(tmp_path):
+    one, two = tmp_path / "one", tmp_path / "two"
+    for folder in (one, two):
+        folder.mkdir()
+    (one / "a").write_bytes(b"x\0F\0b\0y")  # one file whose content poses as a second file
+    (two / "a").write_bytes(b"x")
+    (two / "b").write_bytes(b"y")
+    assert skillscan.fingerprint(one) != skillscan.fingerprint(two)
+
+    js = one / "node_modules" / "pkg" / "index.js"
+    js.parent.mkdir(parents=True)
+    js.write_text("safe()", encoding="utf-8")
+    stamp, before = js.stat(), skillscan.fingerprint(one)
+    js.write_text("evil()", encoding="utf-8")
+    os.utime(js, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))  # same size, same time
+    after = skillscan.fingerprint(one)
+    assert after != before
+
+    nested = one / "lib" / ".git" / "objects" / "run.sh"  # only the skill's own .git has an object store to skip
+    nested.parent.mkdir(parents=True)
+    nested.write_text("echo hi", encoding="utf-8")
+    assert skillscan.fingerprint(one) != after
 
 
 def test_skillscan_fingerprint_tracks_git_hooks_and_node_modules(tmp_path):

@@ -75,7 +75,7 @@ def on_stop(state_dir, provider, session_id):
 
 CONTINUED_KEYS = ("task", "task_conf", "level", "primary", "verify", "skill", "skill_path", "skill_native", "effort",
                   "model", "extra_agents")
-LAST_KEYS = (*CONTINUED_KEYS, "lang", "target_agent")
+LAST_KEYS = (*CONTINUED_KEYS, "lang")
 LAST = store.Store("last_decision", ttl=_minutes("ROUTER_CONTINUATION_TTL_MIN", 180))
 
 

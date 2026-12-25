@@ -58,33 +58,22 @@ def _hash_link(h, rel, full):
     h.update(target + b"\0")
 
 
-def _hash_stat(h, rel, full):
-    h.update(b"M\0" + rel.as_posix().encode("utf-8", errors="replace") + b"\0")
-    try:
-        st = full.lstat()
-        h.update(f"{st.st_size}:{st.st_mtime_ns}".encode("ascii"))
-    except OSError:
-        h.update(b"<unreadable>")
-    h.update(b"\0")
-
-
 def _hash_file(h, rel, full):
     h.update(b"F\0" + rel.as_posix().encode("utf-8", errors="replace") + b"\0")
     try:
-        h.update(full.read_bytes())
+        h.update(hashlib.sha256(full.read_bytes()).digest())  # fixed length: content can never pose as the next file
     except OSError:
         h.update(b"<unreadable>")
-    h.update(b"\0")
 
 
 def fingerprint(skill_dir):
-    """Content hash of the whole skill folder: any edit, link or added script triggers a new scan."""
+    """Content hash of the whole skill folder: any edit, link or added script triggers a new scan. Left out is what
+    merely using it changes: `__pycache__` and the object store of its own `.git`."""
     h = hashlib.sha256()
     root = Path(skill_dir)
     for dirpath, dirnames, filenames in os.walk(root):
         parts = Path(dirpath).relative_to(root).parts
-        in_git = bool(parts) and parts[-1] == ".git"
-        in_node = "node_modules" in parts
+        in_git = parts == (".git",)
         keep = []
         for d in sorted(dirnames):
             full = Path(dirpath, d)
@@ -98,8 +87,6 @@ def fingerprint(skill_dir):
             rel = full.relative_to(root)
             if P.is_link(full):
                 _hash_link(h, rel, full)
-            elif in_node:
-                _hash_stat(h, rel, full)
             else:
                 _hash_file(h, rel, full)
     return h.hexdigest()
@@ -199,15 +186,15 @@ def _parse_iso(text):
         return None
 
 
-def configured_days(cfg=None, default=DEFAULT_DAYS):
+def configured_days(cfg=None):
     """`skillscan.quarantine_days` of config.json (or of a parsed `cfg`); never raises."""
     try:
         if cfg is None:
             cfg = P.read_config(CONFIG)
         days = cfg["skillscan"]["quarantine_days"]
-        return min(days, MAX_INT) if isinstance(days, int) and not isinstance(days, bool) and days >= 0 else default
+        return min(days, MAX_INT) if isinstance(days, int) and not isinstance(days, bool) and days >= 0 else DEFAULT_DAYS
     except (KeyError, TypeError):
-        return default
+        return DEFAULT_DAYS
 
 
 def configured_strict(cfg=None):
@@ -220,29 +207,42 @@ def configured_strict(cfg=None):
         return False
 
 
+def uncleared(skills):
+    """Names of the third-party hub skills strict mode keeps out of the catalog: never scanned, failed, or flagged and
+    neither allowed nor kept by the user. Empty without strict mode."""
+    cfg = P.read_config(CONFIG)
+    if not configured_strict(cfg):
+        return set()
+    allow, cache = (cfg.get("skillscan") or {}).get("allow") or (), load_cache()
+
+    def cleared(name):
+        entry = cache.get(name) or {}
+        return name in allow or entry.get("accepted") or (entry.get("result") or {}).get("recommendation") in (SAFE, CAUTION)
+    return {s.name for s in skills if not cleared(s.name)}
+
+
 def _quarantine_dest(name):
     if not catalog.safe_dir_name(name):
         raise OSError(f"refusing unsafe quarantine name: {name!r}")
     dest = QUARANTINE / name
-    return dest if not dest.exists() else QUARANTINE / f"{name}@{time.strftime('%Y%m%d-%H%M%S')}"
+    # `foo.json` would sit where the sidecar of a skill `foo` goes
+    return dest if not dest.exists() and dest.suffix.lower() != ".json" else QUARANTINE / f"{name}@{time.strftime('%Y%m%d-%H%M%S')}"
 
 
 def sidecar(entry):
     return QUARANTINE / f"{Path(entry).name}.json"
 
 
-def write_sidecar(entry, name, risk, max_severity, quarantined_at, days):
-    meta = {"name": name, "quarantined_at": _iso(quarantined_at),
-            "purge_after": _iso(quarantined_at + timedelta(days=days)) if days else None,
-            "risk": risk, "max_severity": max_severity}
+def write_sidecar(entry, name, risk, max_severity, quarantined_at):
+    meta = {"name": name, "quarantined_at": _iso(quarantined_at), "risk": risk, "max_severity": max_severity}
     P.atomic_write(sidecar(entry), json.dumps(meta, indent=1))
 
 
-def _move_to_quarantine(skill, dest, risk, max_severity, days):
+def _move_to_quarantine(skill, dest, risk, max_severity):
     import shutil
     QUARANTINE.mkdir(parents=True, exist_ok=True)
     shutil.move(str(skill), str(dest))
-    write_sidecar(dest, Path(skill).name, risk, max_severity, utcnow(), days)
+    write_sidecar(dest, Path(skill).name, risk, max_severity, utcnow())
 
 
 def entries(apply=False, days=None):
@@ -264,7 +264,7 @@ def entries(apply=False, days=None):
                 continue
             if apply and not P.is_link(e):
                 try:
-                    write_sidecar(e, e.name.split("@")[0], None, None, when, days)
+                    write_sidecar(e, e.name.split("@")[0], None, None, when)
                 except OSError:
                     pass
         out.append({"entry": e, "name": meta.get("name") or e.name.split("@")[0], "quarantined_at": when,
@@ -430,7 +430,7 @@ def restore_allowed(hub, allow, act):
             restore([name], hub, act)
 
 
-def _resolve_flagged(flagged, act, choose, cache, days):
+def _resolve_flagged(flagged, act, choose, cache):
     """The one decision for the undecided DO_NOT_INSTALL skills: [outcome, ...] in order, each
     "quarantined", "kept" or "unasked" (choose() is None: nobody to ask)."""
     items = [{"name": s.name, "score": r.get("score"), "max_severity": r.get("max_severity"), "path": str(s)}
@@ -444,7 +444,7 @@ def _resolve_flagged(flagged, act, choose, cache, days):
             dest = _quarantine_dest(s.name)
             act(f"skillscan: {s.name}: {BLOCK} (risk {r.get('score')}, max {r.get('max_severity')}) "
                 f"- quarantine -> {dest}",
-                lambda s=s, r=r, dest=dest: _move_to_quarantine(s, dest, r.get("score"), r.get("max_severity"), days))
+                lambda s=s, r=r, dest=dest: _move_to_quarantine(s, dest, r.get("score"), r.get("max_severity")))
             out.append("quarantined")
         else:
             cache.get(s.name, {})["accepted"] = True
@@ -454,10 +454,8 @@ def _resolve_flagged(flagged, act, choose, cache, days):
 
 def _summary(strict=False):
     """One summary line per outcome instead of a line per skill: a large hub has dozens of CAUTION verdicts."""
-    unasked = (f"{BLOCK}, blocked (strict) - decide in an interactive `{P.command_hint('skills --apply')}`, "
-               "or keep all of them after a review with --accept-flagged") if strict else (
-               f"{BLOCK}, linked - decide in an interactive `{P.command_hint('skills --apply')}`, "
-               "or keep all of them after a review with --accept-flagged")
+    unasked = (f"{BLOCK}, {'blocked (strict)' if strict else 'linked'} - decide in an interactive "
+               f"`{P.command_hint('skills --apply')}`, or keep all of them after a review with --accept-flagged")
     return (("unasked", unasked),
             ("kept", f"{BLOCK}, linked - kept by you (asked again only if it changes)"),
             ("accepted", f"{BLOCK}, linked - accepted with --accept-flagged (asked again only if it changes)"),
@@ -520,7 +518,7 @@ def _group_names(groups, *keys):
 
 
 def gate(skills, act, apply, llm=False, allow=(), choose=lambda items: None, accept_flagged=False,
-         days=None, brief=False, strict=None):
+         brief=False, strict=None):
     """Scans the hub skills; returns the names that must not be linked. `choose(items)` picks, once and after all verdicts,
     the flagged skills to quarantine (a set of names; None: nobody to ask). `brief` counts CAUTION skills, not names."""
     allow = set(allow)
@@ -535,7 +533,6 @@ def gate(skills, act, apply, llm=False, allow=(), choose=lambda items: None, acc
     cache = load_cache()
     print(f"skillscan: SkillSpector {version}, {'static + LLM' if llm else 'static'} analysis of {len(skills)} skill(s)")
     results, groups, flagged = verdicts(skills, exe, version, llm, cache, cache_errors=not strict), {}, []
-    days = configured_days() if days is None else days
     for s in skills:
         outcome, label = _outcome(s.name, results[s.name], allow, accept_flagged, cache)
         if outcome == "flagged":
@@ -543,7 +540,7 @@ def gate(skills, act, apply, llm=False, allow=(), choose=lambda items: None, acc
         elif outcome:
             groups.setdefault(outcome, []).append(label)
     if flagged:
-        for (s, r), outcome in zip(flagged, _resolve_flagged(flagged, act, choose, cache, days)):
+        for (s, r), outcome in zip(flagged, _resolve_flagged(flagged, act, choose, cache)):
             groups.setdefault(outcome, []).append(f"{s.name} ({r.get('score')})")
     _print_groups(groups, brief, skills[0].parent, strict=strict)
     blocked = _group_names(groups, "quarantined")

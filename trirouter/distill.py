@@ -286,8 +286,8 @@ def decides(pred, text):
     return len(text) < DECIDE_MAX_CHARS and pred["task"] != "research"
 
 
-def _fold_of(key, k):
-    return int(hashlib.sha1(key.encode("utf-8"), usedforsecurity=False).hexdigest()[:8], 16) % k
+def _fold_of(key):
+    return int(hashlib.sha1(key.encode("utf-8"), usedforsecurity=False).hexdigest()[:8], 16) % CV_FOLDS
 
 
 def training_set(user, base, held=()):
@@ -296,12 +296,12 @@ def training_set(user, base, held=()):
     return mine + list(base.values()), [1.0] * len(mine) + [BASE_WEIGHT] * len(base)
 
 
-def cross_validate(user, base, table, k=CV_FOLDS):
+def cross_validate(user, base, table):
     """Out-of-fold predictions for every user sample: {key: prediction}. The folds are by normalised prompt hash,
     so a prompt the log holds many times is never in its own training set. The base set is always trained on."""
     pred = {}
-    for fold in range(k):
-        held = {key for key in user if _fold_of(key, k) == fold}
+    for fold in range(CV_FOLDS):
+        held = {key for key in user if _fold_of(key) == fold}
         model = fit(*training_set(user, base, held))
         for key in held:
             pred[key] = predict_with(model, user[key][0], table)
@@ -556,7 +556,7 @@ def count_new_jev(path, saved):
     return sum(r.get("backend") == "jev" for r in records(tail))
 
 
-def maybe_retrain(now=None, force=False):
+def maybe_retrain(now=None):
     """Trains when the log has RETRAIN_MIN_NEW new JEV entries, there is no usable model or the route table changed; checks
     once a day at most, unless the saved file cannot be used. -> the report, else None. Never raises."""
     try:
@@ -568,7 +568,7 @@ def maybe_retrain(now=None, force=False):
         except (OSError, ValueError, AttributeError, TypeError):
             last = 0.0
         unusable = model_file().exists() and load() is None
-        if not force and not unusable and 0 <= now - last < CHECK_INTERVAL_S:
+        if not unusable and 0 <= now - last < CHECK_INTERVAL_S:
             return None
         platforms.atomic_write(check_file(), json.dumps({"last": now}))
         log = log_file()
