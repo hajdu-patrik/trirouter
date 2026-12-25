@@ -27,8 +27,8 @@ Module map, the traps the code does not show, and what was verified about the th
 - On Windows a bare program name finds the current folder first: importing `platforms.py` turns that off for this process
   and its children (`NoDefaultCurrentDirectoryInExePath`), and lookups go through `P.which` / `P.find_exe`. `ask_cli.py`
   is run on its own and repeats both.
-- `store.load` and `append_line` trust this process's own last write while `P.file_identity` is unchanged; a write by
-  another process changes it.
+- `append_line` and, on Windows, `store.load` trust this process's own last write while `P.file_identity` is unchanged; a
+  write by another process changes it.
 - Quarantine deletes only folders directly inside `~/.trirouter/quarantine` and never follows links; SkillSpector runs
   static (`--no-llm`) unless `skillscan.llm` is on, and without it skills are linked unscanned with a warning
   (`skillscan.strict`: neither linked nor in the catalog). A

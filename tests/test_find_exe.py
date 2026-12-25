@@ -39,9 +39,9 @@ def test_an_old_python_that_answers_with_the_current_folder_is_not_believed(plan
     assert os.path.normcase(P.which("codex")) == os.path.normcase(planted)
     ask = _load_ask_cli()
     monkeypatch.setattr(ask.shutil, "which", lambda name: here)
-    assert ask.find("codex") is None
+    assert os.path.normcase(ask.find("codex")) == os.path.normcase(planted)
     monkeypatch.setenv("PATH", "")
-    assert P.which("codex") is None
+    assert P.which("codex") is None and ask.find("codex") is None
 
 
 @WINDOWS_ONLY

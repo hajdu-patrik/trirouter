@@ -119,7 +119,7 @@ def test_a_screenshot_opens_enlarged_and_closes_with_escape_and_with_the_button(
         shot.click()
         sync_api.expect(viewer).to_be_visible()
         assert viewer.locator("img").get_attribute("alt") == shot.locator("img").get_attribute("alt")
-        page.wait_for_function("document.querySelector('dialog.viewer img').naturalWidth > 0")
+        sync_api.expect(viewer.locator("img")).not_to_have_js_property("naturalWidth", 0)
         page.keyboard.press("Escape")
         sync_api.expect(viewer).to_be_hidden()
     page.locator(".shot").first.click()
@@ -137,7 +137,7 @@ def test_no_width_scrolls_sideways_and_every_picture_loads(visit, path, scheme):
         assert page.get_by_role("heading", level=1).is_visible()
     for picture in page.locator("img:visible").all():
         picture.scroll_into_view_if_needed()
-        page.wait_for_function("img => img.complete && img.naturalWidth > 0", arg=picture.element_handle())
+        sync_api.expect(picture).not_to_have_js_property("naturalWidth", 0)
 
 
 def test_the_page_is_readable_without_scripts(visit):

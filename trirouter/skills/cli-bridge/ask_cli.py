@@ -22,7 +22,12 @@ if os.name == "nt":
 
 def find(exe):
     found = shutil.which(exe)
-    if found and os.path.isabs(found):  # Python before 3.12 still answers with the current folder's
+    if found and not os.path.isabs(found):  # Python before 3.12 still answers with the current folder's
+        names = [exe + ext for ext in (".exe", ".cmd", ".bat")] if os.name == "nt" else [exe]
+        paths = (os.path.join(folder, name) for folder in os.environ.get("PATH", "").split(os.pathsep)
+                 if os.path.isabs(folder) for name in names)
+        found = next((p for p in paths if os.access(p, os.X_OK) and os.path.isfile(p)), None)
+    if found:
         return found
     fb = FALLBACK.get(exe)
     return str(fb) if fb and fb.is_file() else None

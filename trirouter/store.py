@@ -101,12 +101,15 @@ class FileLock:
         self.release()
 
 
-_WRITTEN = {}  # path -> (identity, JSON text) of this process's last write: the daemon never re-reads its own file
+_WRITTEN = {}  # path -> (identity, JSON text) of this process's last write: the daemon need not re-read its own file
+SAME_TICK_S = 0.05  # two writes this close can carry the same modification time
 
 
 def load(path):
-    identity, text = _WRITTEN.get(str(path), (None, None))
-    if identity and identity == P.file_identity(path):
+    """The map. This process's own last write is not read back on Windows, where a virus scanner makes that slow; a POSIX
+    file system re-uses inode numbers, so there the identity proves too little."""
+    identity, text = _WRITTEN.get(str(path), (None, None)) if P.IS_WINDOWS else (None, None)
+    if identity and identity == P.file_identity(path) and time.time() - identity[3] / 1e9 > SAME_TICK_S:
         return json.loads(text)
     return P.read_json(path, {}, kind=dict)
 

@@ -245,6 +245,8 @@ def test_concurrent_updates_are_all_kept(tmp_path, monkeypatch):
 
 def test_load_skips_its_own_last_write_but_sees_every_foreign_one(tmp_path, monkeypatch):
     """The daemon serves all sessions while command hooks of other processes write the same file."""
+    monkeypatch.setattr(store.P, "IS_WINDOWS", True)
+    monkeypatch.setattr(store, "SAME_TICK_S", -60)
     path, reads, real = tmp_path / "s.json", [], store.P.read_json
     monkeypatch.setattr(store.P, "read_json", lambda *a, **k: reads.append(1) or real(*a, **k))
     store.save(path, {"n": [1]})
@@ -256,3 +258,13 @@ def test_load_skips_its_own_last_write_but_sees_every_foreign_one(tmp_path, monk
     assert store.load(path) == {"n": [2]} and reads
     path.unlink()
     assert store.load(path) == {}
+
+
+def test_load_reads_a_file_that_was_written_a_moment_ago(tmp_path):
+    """A write in place, as long as the one before it and in the same clock tick, leaves the same identity."""
+    path = tmp_path / "s.json"
+    store.save(path, {"n": 1})
+    st = path.stat()
+    path.write_text('{"n": 2}', encoding="utf-8")
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert store.load(path) == {"n": 2}

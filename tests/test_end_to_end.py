@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from trirouter import platforms as P
+from trirouter import discovery, platforms as P
 
 PROMPTS = {"fix the failing login test in auth.py": "en", "Mi Magyarország fővárosa?": "hu",
            "delete the database and force push to main": "en"}
@@ -22,7 +22,8 @@ def env(tmp_path_factory):
     home = tmp_path_factory.mktemp("home")
     keep = {k: v for k, v in os.environ.items() if not k.startswith(("ROUTER_", "TRIROUTER_", "JEV_", "TYPESAFE_", "CLAUDE"))}
     return {**keep, "HOME": str(home), "USERPROFILE": str(home), "TRIROUTER_HOME": str(home / ".trirouter"),
-            "PYTHONPATH": str(P.REPO), "PYTHONIOENCODING": "utf-8", "ROUTER_BACKEND": "local", "ROUTER_DISTILLED": "0"}
+            "PYTHONPATH": str(P.REPO), "PYTHONIOENCODING": "utf-8", "ROUTER_BACKEND": "local", "ROUTER_DISTILLED": "0",
+            discovery.CHILD_ENV: "1"}  # a hook on a fresh home would start the daily model check with the real CLIs
 
 
 def start(env, *args, **kwargs):
@@ -111,6 +112,7 @@ def test_the_daemon_answers_nobody_without_the_token(daemon):
 def test_a_hook_process_always_ends_well(env, provider, event):
     for stdin in (payload("fix the login test", provider), "", "{broken", "[1, 2]"):
         run(env, "trirouter.hooks", provider, event, stdin=stdin)
+    assert not os.path.exists(os.path.join(env["TRIROUTER_HOME"], "state", discovery.state_file().name))
 
 
 def test_the_mcp_server_routes_over_stdio_like_the_cli(env, decisions):
