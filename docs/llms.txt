@@ -5,7 +5,7 @@
 Key facts:
 
 - trirouter adds one line of context to each prompt, for example: `[router] task=general difficulty=2 lang=en model=opus effort=high. Delegate the work to the opus-worker-high subagent. Respond in English.`
-- In Claude Code, trirouter uses the UserPromptSubmit, Stop, SessionStart, SubagentStart, PostModelSwitch, PreToolUse and PostToolUse hooks. Claude Code on the web uses a project hook.
+- In Claude Code, trirouter uses the UserPromptSubmit, Stop, StopFailure, SessionStart, SessionEnd, SubagentStart, PostModelSwitch, PreToolUse and PostToolUse hooks. Claude Code on the web uses a project hook.
 - In OpenAI Codex (CLI and the ChatGPT app), trirouter uses the UserPromptSubmit and Stop hooks. Codex runs a new hook only after you trust it with `/hooks`.
 - In Google Antigravity (CLI and desktop app), trirouter uses the PreInvocation and Stop hooks.
 - Claude desktop Chat and Cowork have no hooks; they call the trirouter MCP tool `route_prompt` when the user's personal preferences ask them to.

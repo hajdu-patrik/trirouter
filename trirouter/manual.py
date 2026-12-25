@@ -150,6 +150,7 @@ _add(key="providers disable", summary="Switch the router off in the named tools"
      changes="Changes files; preview with --dry-run",
      examples=(("{prog} providers disable codex antigravity", "keep only Claude Code connected"),
                ("{prog} providers disable codex -n", "preview")),
+     exit_status="0 on success. 2 on a usage error. 1 when something could not be removed (the output says what).",
      see_also=("providers enable", "providers status"))
 
 _add(key="providers enable", summary="Switch the router on in the named tools",
@@ -259,7 +260,7 @@ _add(key="quarantine purge", summary="Delete expired quarantine entries now",
      synopsis=("{prog} quarantine purge [--all] [-y] [-n] [--quarantine-days=N]",),
      description="Permanently deletes the quarantined skills whose retention has run out (folder and metadata). "
                  "With --all it deletes every entry, expired or not, after a confirmation. Only entries directly inside "
-                 "~/.trirouter/quarantine are ever deleted; links are never followed.",
+                 "~/.trirouter/quarantine are ever deleted; links are never followed, a skill that is a link loses only the link.",
      flags=(Flag("--all", doc="Delete every quarantined skill, not only the expired ones. Asks first."),
             Flag("--yes", "-y", doc="Do not ask before --all deletes every entry."), DRY, QDAYS),
      changes="Changes files (deletes for good); preview with --dry-run",
@@ -424,6 +425,7 @@ _add(key="uninstall", summary="Remove hooks, MCP entries, remote access and the 
                  "`{prog} providers disable NAME`.",
      flags=(DRY,), changes="Changes files; preview with --dry-run",
      examples=(("{prog} uninstall --dry-run", "show what would be removed"), ("{prog} uninstall", "remove it")),
+     exit_status="0 on success. 2 on a usage error. 1 when something could not be removed (the output says what).",
      see_also=("providers", "setup", "remote"))
 
 _add(key="help", summary="Show the manual of a command",

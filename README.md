@@ -74,7 +74,7 @@ prompt ─► hook / MCP tool ─► trirouter/core.route()
 
 | Surface | Mechanism |
 | --- | --- |
-| Claude Code (CLI, desktop *Code*, Remote Control) | `UserPromptSubmit`, `Stop`, `SessionStart`, `SubagentStart`, `PostModelSwitch`, `PreToolUse`, `PostToolUse` hooks |
+| Claude Code (CLI, desktop *Code*, Remote Control) | `UserPromptSubmit`, `Stop`, `StopFailure`, `SessionStart`, `SessionEnd`, `SubagentStart`, `PostModelSwitch`, `PreToolUse`, `PostToolUse` hooks |
 | Codex (CLI, ChatGPT app) | `UserPromptSubmit` + `Stop` hooks |
 | Antigravity (CLI, desktop app) | `PreInvocation` + `Stop` hooks (prompt read from the transcript, once per turn) |
 | Claude desktop *Chat / Cowork* | MCP tool `route_prompt` |

@@ -177,3 +177,14 @@ def test_doctor_reports_the_catalog_only_count(machine, monkeypatch, capsys):
     (machine / "state" / "config.json").write_text(json.dumps({"skills": {"catalog_only": ["pdf"]}}), encoding="utf-8")
     hub.cmd_doctor()
     assert "1 of 6 hub skill(s) are catalog-only" in capsys.readouterr().out
+
+
+def test_a_linked_hub_skill_leaves_claude_and_codex_like_any_other(machine, monkeypatch):
+    """~/.skills/<name> may itself be a link to where the skill is developed: the tools' links to it are still ours."""
+    P.link_dir(hub.HUB / "gke-dev", make_skill(machine / "projects", "gke-dev"))
+    hub.cmd_link()
+    assert "gke-dev" in linked(hub.CLAUDE_SKILLS)
+    monkeypatch.setitem(hub.LINK, "catalog_only", ("gke-*",))
+    hub.cmd_link()
+    assert "gke-dev" not in linked(hub.CLAUDE_SKILLS) + linked(hub.CODEX_SKILLS)
+    assert (machine / "projects" / "gke-dev" / "SKILL.md").is_file() and P.is_link(hub.HUB / "gke-dev")

@@ -67,9 +67,16 @@ MODEL_ID_RE = re.compile(r"(?!-)[\w.:/-]{1,80}")
 
 # A pasted block (a log, a README, CI output) is not the user's own words: it must not decide the
 # answer language or the task type.
-PASTED_RE = re.compile(r"<pasted_content\b[^>]*>.*?(?:</pasted_content\b[^>]*>|\Z)", re.S)
+PASTED_RE = re.compile(r"<pasted_content\b[^<>]*>.*?(?:</pasted_content\b[^<>]*>|\Z)", re.S)
 FENCE_RE = re.compile(r"```.*?(?:```|\Z)", re.S)
 JEV_PASTED_CHARS = 2000
+SKIP_TAGS = ("#norouter", "#privat")
+PRIVATE_NOTE = "#norouter / #privat: not routed, nothing sent to TypeSafe."
+
+
+def is_private(prompt):
+    """The user asked to keep this prompt from the router: every caller of route() checks it first."""
+    return any(tag in prompt.lower() for tag in SKIP_TAGS)
 
 
 def split_pasted(prompt):
@@ -210,16 +217,19 @@ _OBJ = (r"(file|fajl|folder|mappa|director|konyvtar|branch|repo|database|adatbaz
         r"alkalmazas|package|csomag|photo|foto|kep|document|dokumentum)")
 # The branches share one word start: testing `\b` once per position makes a long pasted log an order of magnitude faster.
 # A plain pattern, compiled (and cached by `re`) at the first prompt: most hook events never need its ~12 ms.
+_GIT = r"git(?:\s+-c\s+\S+){0,3}\s+"  # `git -C <folder>` / `git -c <setting>`; the text is lower-cased
 DESTRUCTIVE_RE = (
-    r"\b(?:torol\w*|torl\w*|delete\w*|erase\w*|wipe\w*|purge\w*|destroy\w*"
+    r"\b(?:(?:ki|le)?tor(?:ol|l)\w*|delete\w*|erase\w*|wipe\w*|purge\w*|destroy\w*"
     r"|(remove|eltavolit\w*|tavolits\w*\s+el|uninstall\w*)\b[^.?!\n]{0,40}" + _OBJ +
     r"|rm\s+-\w*[rf]|rm\s+--(?:recursive|force)\b|rmdir\b|rd\s+/s\b|del\s+/[sqf]|remove-item\b|clear-content\b|format-volume\b"
     r"|shred\b|mkfs\b|dd\s+if=[^\n]{1,80}\bof=/dev/"
     r"|chmod\s+-[a-z]*r[a-z]*\s+777\b|icacls\b[^\n]{0,60}/grant\s+everyone\b"
     r"|docker\s+(?:system|volume|container|image)\s+prune\b|docker\s+(?:rm|rmi|volume\s+rm)\b"
     r"|docker(?:-|\s+)compose\s+down\b[^\n]{0,60}\s(?:-v\b|--volumes\b)"
-    r"|git\s+push\s+\S+\s+:\S+|git\s+push\b[^\n]{0,40}--delete\b|git\s+push\b[^\n,;&|]{0,80}\s(?:-f\b|--force|\+[a-z_/])"
-    r"|git\s+reset\b[^\n]{0,60}\s--hard\b|git\s+restore\s+(?!--staged\b)(?:--|[\w-]*[./:*])|git\s+filter-(?:branch|repo)\b|git\s+tag\s+(?:-d\b|--delete\b)"
+    r"|" + _GIT + r"(?:push\s+\S+\s+:\S+|push\b[^\n]{0,40}--(?:delete|mirror)\b|push\b[^\n,;&|]{0,80}\s(?:-[46nquv]*[df][46dfnquv]*\b|--force|\+[a-z_/])"
+    r"|reset\b[^\n]{0,60}\s--hard\b|clean\b(?![^\n,;&|]{0,60}\s(?:-[a-z]*n[a-z]*\b|--dry-run))[^\n,;&|]{0,60}\s(?:-[a-z]*f|--force)|filter-(?:branch|repo)\b|tag\s+(?:-d\b|--delete\b)"
+    r"|restore\s+(?:--staged\s+--worktree\b|-(?:s?w|ws)\b|-s\s+(?:(?:head|main|master|stash)(?:[~^@]\S*)?(?![\w/-]|\.\w)|origin/|[0-9a-f]{7,40}\b)|(?!--staged\b)(?:--|[\w-]*[./:*]))"
+    r"|branch\s+(?:-\w*d\b|--delete\b)|stash\s+(?:drop|clear)\b)"
     r"|find\b[^\n]{0,80}\s-delete\b"
     r"|(?:curl|wget)\b[^\n]{0,120}\|\s*(?:sudo\s+(?:-\w+\s+)*)?(?:ba|z|da)?sh\b"
     r"|(?:ba|z|da)?sh\s+<\(\s*(?:curl|wget)\b|(?:iex|invoke-expression)\b[^\n]{0,40}\b(?:iwr|irm|invoke-webrequest|invoke-restmethod)\b"
@@ -230,7 +240,6 @@ DESTRUCTIVE_RE = (
     r"|terraform\s+apply\b|vercel\s+(?:rm|remove)\b|npm\s+unpublish\b|crontab\s+-r\b|userdel\b"
     r"|dotnet\s+ef\s+database\s+drop\b|supabase\s+db\s+reset\b|prisma\s+migrate\s+reset\b|flush(?:all|db)\b|dropdatabase\b"
     r"|drop\s+(the\s+)?([\w.]+\s+)?(table|database|schema|collection)|(?<!and )drop\s+(?:index|view|role)\s+\w"
-    r"|git\s+branch\s+(-\w*d\b|--delete\b)|git\s+stash\s+(drop|clear)\b"
     r"|uri(tsd|tsuk|tsetek|teni)\s+ki\b[^.?!\n]{0,40}(kuka|lomtar|" + _OBJ + r")"
     r"|empty\s+(the\s+|my\s+)?(trash|recycle\s+bin|bin\b|bucket)"
     r"|szunte(sd|ssd|tni)\s+meg\b[^.?!\n]{0,40}(fiok(ot|om|unk)|profilo(m|t)|elofizetes(t|em|unk))"
@@ -246,7 +255,7 @@ DESTRUCTIVE_RE = (
     r"|utal(d|j|jon|ok|junk)\b|atutal\w*|fizes(s|sd|sen)\b|fizesd\s+ki|vasarol(j|d|jon)\b|vegy(el|ed|uk)\s+(meg|egy)"
     r"|rendeld\s+meg|place\s+(an?\s+)?order|order\s+[\w\s]{1,30}\b(from|on|online)\b|buy\s+(me\s+)?(an?|the|some|\d+)\b"
     r"|purchase\w*|pay\s+(for|the|my|\$|\d)|transfer\s+(the\s+)?(\$|\d|money|funds|rent|payment|salary)|checkout\b)"
-    r"|truncate\s+(table\s+)?\w+|git\s+(reset\s+--hard|clean\s+-\w*f|push\s+\S*\s*(-f\b|--force))|force[- ]?push|force-?szal"
+    r"|truncate\s+(table\s+)?\w+|git\s+(reset\s+--hard|clean\s+-\w*f|push\s+(?:\S+\s+)?(?:-f\b|--force))|force[- ]?push|force-?szal"
     r"|send\s+(an?\s+|the\s+|this\s+|that\s+)?(e-?mail|message|mail|dm|sms|invite|text)"
 )
 
@@ -319,13 +328,13 @@ LOCAL_TASK_STRONG_RE = {
 # Tie-break order.
 LOCAL_PRIORITY = ["test", "math", "study", "research", "code", "qa", "general"]
 LOCAL_HARD_RE = re.compile(r"(egesz|teljes|osszes) (kodbazis|repo|projekt|rendszer|alkalmazas|architektur|modul)|architektur|"
-                 r"\bnehez|bonyolult|reszletes|mikroszolgaltatas|migral|optimaliz|hexagonal|\d{2,}\s*oldal|"
+                 r"\bnehez|bonyolult|reszletes|mikroszolgaltatas|migral|optimaliz|hexagonal|\d\d\s*oldal|"
                  r"tobb (fajl|modul)|bizonyits|\bentire\b|\bwhole\b|\barchitecture\b|\bcomplex\b|\bdetailed\b|"
-                 r"microservice|\bmigrate\b|\bmigration\b|optimi[sz]e|\d{2,}\s*pages?|multiple (files|modules)|"
+                 r"microservice|\bmigrate\b|\bmigration\b|optimi[sz]e|\d\d\s*pages?|multiple (files|modules)|"
                  r"\bprove\b|\bproof\b|from scratch|nulladrol|semmibol|end-to-end|\be2e\b|security audit|biztonsagi audit")
 # "osszes fajl" is "all files" (a folder), not one long text: only "egesz"/"teljes" (whole) measure length.
-LOCAL_LONG_RE = re.compile(r"\d{2,}\s*oldal|(egesz|teljes) (kodbazis|repo|projekt|konyv|fajl)|"
-                           r"\d{2,}\s*pages?|(entire|whole|full) (codebase|repo|project|book|file)")
+LOCAL_LONG_RE = re.compile(r"\d\d\s*oldal|(egesz|teljes) (kodbazis|repo|projekt|konyv|fajl)|"
+                           r"\d\d\s*pages?|(entire|whole|full) (codebase|repo|project|book|file)")
 
 
 # Extra parallel agents multiply token usage, so 0 is the answer for almost every request.
@@ -466,7 +475,7 @@ def jev_access(cfg):
     """(channel, key) of the JEV access the environment or `cfg` (a parsed config.json) gives, or (None, None).
     A stored key may be protected (secret.py); one that cannot be decrypted here counts as no key."""
     for channel, env, field in JEV_KEYS:
-        key = os.environ.get(env) or secret.reveal(cfg.get(field))
+        key = (os.environ.get(env) or secret.reveal(cfg.get(field))).strip()  # a CRLF .env file leaves a \r on it
         if key:
             return channel, key
     return None, None
@@ -1028,10 +1037,11 @@ def apply_cloud(primary, verify, routes):
 
 
 # Real code work: a named file, a path, a function or a multi-step verb. The classifier rates these 0 about a
-# quarter of the time; level 0 would cap the model too low and send the work to the cheapest tier.
+# quarter of the time; level 0 would cap the model too low and send the work to the cheapest tier. A name is tried from
+# its first character only: from each one, a pasted base64 block takes longer than the hook's time limit.
 CODE_WORK_RE = re.compile(
-    r"\b[\w.-]+\.(py|js|jsx|ts|tsx|json|md|java|go|rs|cs|cpp|c|h|rb|php|html|css|sql|ya?ml|toml|sh|ps1)\b"
-    r"|[\w.-]+[/\\][\w.-]+|\b\w+\(\)|\b(function|method|class|fuggveny|metodus|osztaly)\b"
+    r"(?<![\w.-])[.-]*\b[\w.-]+\.(py|js|jsx|ts|tsx|json|md|java|go|rs|cs|cpp|c|h|rb|php|html|css|sql|ya?ml|toml|sh|ps1)\b"
+    r"|[\w.-][/\\][\w.-]|\w\(\)|\b(function|method|class|fuggveny|metodus|osztaly)\b"
     r"|\b(implement\w*|refactor\w*|refaktor\w*|migrat\w*|rename|atnevez\w*|then|majd|utana|step\s+by\s+step)\b")
 # A short, plain question or chat line: no code, path or file name. Never worth more than the cheapest subagent.
 CODE_SIGNS_RE = re.compile(r"`|[\w.-]+\.[a-z]{1,5}\b|[/\\]|\b\w+\(\)|[{};=<>]")
@@ -1385,7 +1395,7 @@ def _route_answers(own, pasted, candidates, effort, models, fast, backend, pre_l
         return classify(own, candidates, backend="local" if fast else backend, effort=effort, models=models,
                         pasted=pasted[:JEV_PASTED_CHARS]), None
     except Exception as exc:  # any JEV failure falls back to the local classifier
-        return _mock_answers(own, candidates, effort, base=pre_local), f"{type(exc).__name__}: {exc}"[:200]
+        return _mock_answers(own, candidates, effort, base=pre_local), secret.redact(f"{type(exc).__name__}: {exc}")[:200]
 
 
 def route(prompt, provider, backend=None, session_model=None, previous=None):
@@ -1401,7 +1411,8 @@ def route(prompt, provider, backend=None, session_model=None, previous=None):
     lang_code = language_of(own)
     regex_hit = is_destructive(prompt)  # the whole prompt: a pasted command can be the dangerous part
 
-    forced = override_for(FENCE_RE.sub(" ", own), targets)  # the user's own words, never pasted or quoted text
+    # the user's own words, never pasted or quoted text (`own` is the paste itself when there is nothing else)
+    forced = override_for(FENCE_RE.sub(" ", PASTED_RE.sub(" ", own)), targets)
     if forced:
         primary, _ = apply_cloud(forced, "", routes)
         d = {"task": "override", "task_conf": 1.0, "level": 1, "primary": primary, "verify": "", "skill": None,

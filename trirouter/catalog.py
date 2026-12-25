@@ -225,9 +225,11 @@ def build_catalog(catalog_only=None):
     seen, items = set(), []
     for root, recursive, native_in, prefix in SOURCES:
         for d in _skill_dirs(root, recursive):
+            if root == HUB and (d.name in blocked or not safe_dir_name(d.name)):  # such a name is neither scanned nor linked
+                continue
             name, desc = parse_frontmatter(d / SKILL_FILE)
             name = _qualified_name(_own_name(name, d, root), d, root, prefix)
-            if name in seen or not valid_name(name) or (root == HUB and d.name in blocked):
+            if name in seen or not valid_name(name):
                 continue
             seen.add(name)
             native = list(native_in)

@@ -1,6 +1,8 @@
 """Tests for the queue protection, user config and the cross-platform installer pieces."""
 import json
 import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -184,6 +186,18 @@ def test_antigravity_stop_waits_for_fully_idle(monkeypatch, capsys):
     assert q.on_submit(core.STATE_DIR, "antigravity", "conv", "/x", "next")["ahead"]   # still running
     hook(monkeypatch, capsys, "antigravity", "Stop", {"conversationId": "conv", "fullyIdle": True})
     assert not q.on_submit(core.STATE_DIR, "antigravity", "conv", "/x", "after")["ahead"]
+
+
+def test_a_placeholder_that_only_looks_like_a_link_is_not_ours(tmp_path, monkeypatch):
+    """Windows, Python before 3.12: is_link() is true for every reparse point, os.readlink only reads links."""
+    from trirouter import hub as skills_hub
+
+    def refuse(path):
+        raise OSError(4390, "not a reparse point of this kind")
+    (tmp_path / "cloud").mkdir()
+    monkeypatch.setattr(P, "is_link", lambda path: True)
+    monkeypatch.setattr(skills_hub.os, "readlink", refuse)
+    assert not skills_hub.owned(tmp_path / "cloud")
 
 
 def test_owned_is_real_containment(tmp_path, monkeypatch):
@@ -379,3 +393,61 @@ def test_home_paths_keeps_temp_paths_when_home_lies_outside_the_temp_root(tmp_pa
     paths = home_paths(tmp_path / "home")
     assert paths == {"settings": tmp_path / "home" / ".claude" / "settings.json", "agents": tmp_path / "agents"}
     assert P.PATHS == paths
+
+
+def test_migrate_never_puts_two_skills_of_one_name_into_each_other(tmp_path, monkeypatch):
+    from trirouter import hub
+    sources = [tmp_path / "claude", tmp_path / "codex"]
+    for source in sources:
+        (source / "foo").mkdir(parents=True)
+        (source / "foo" / "SKILL.md").write_text(source.name, encoding="utf-8")
+    monkeypatch.setattr(hub, "HUB", tmp_path / ".skills")
+    monkeypatch.setattr(hub, "MIGRATE_SOURCES", {"claude": sources[:1], "codex": sources[1:]})
+    monkeypatch.setattr(hub, "PROVIDERS", ("claude", "codex"))
+    monkeypatch.setattr(hub, "APPLY", True)
+    hub.cmd_migrate()
+    assert [p.name for p in (hub.HUB / "foo").iterdir()] == ["SKILL.md"]
+    assert (hub.HUB / "foo" / "SKILL.md").read_text(encoding="utf-8") == "claude"
+    assert not P.is_link(sources[1] / "foo") and (sources[1] / "foo" / "SKILL.md").read_text(encoding="utf-8") == "codex"
+
+
+def test_antigravity_hooks_of_others_survive_setup_and_uninstall(tmp_path):
+    """Only an entry that held nothing but our hooks goes: one with events we do not know, or only a switch, is not ours."""
+    path = tmp_path / "hooks.json"
+    foreign = {"off": {"enabled": False}, "newer": {"OnSessionStart": [{"command": "x"}]}}
+    ours = {"PreInvocation": [{"command": install_hooks.hook_cmd("antigravity", "PreInvocation")}]}
+    for uninstall in (False, True):
+        path.write_text(json.dumps({**foreign, "old-router": ours}), encoding="utf-8")
+        install_hooks.antigravity_hooks(path, install_hooks.Writer(True), uninstall)
+        assert set(json.loads(path.read_text(encoding="utf-8"))) == {*foreign, *(() if uninstall else ("router",))}
+
+
+def test_uninstall_creates_no_config_file(tmp_path, monkeypatch, home_paths):
+    paths = home_paths(tmp_path)
+    monkeypatch.setattr(P, "claude_desktop_config", lambda: tmp_path / "claude_desktop_config.json")
+    assert install_hooks.install(apply=True, uninstall=True, launcher=False).changes == 0
+    names = ("claude_settings", "codex_hooks", "codex_config", "agy_hooks", "agy_mcp")
+    assert not any(paths[name].exists() for name in names) and not P.claude_desktop_config().exists()
+
+
+@pytest.mark.skipif(not P.IS_WINDOWS, reason="runs cmd.exe")
+@pytest.mark.parametrize("code_page", ["852", "65001"])
+def test_the_generated_batch_files_work_in_a_profile_with_an_accent(tmp_path, monkeypatch, code_page):
+    """cmd.exe reads a batch file in the console's code page, never as UTF-8 by itself."""
+    from trirouter import remote
+    home = tmp_path / "\u00c1rp\u00e1d"
+    (home / "bin").mkdir(parents=True)
+    probe = home / "probe.cmd"
+    probe.write_bytes(b"@echo off\r\necho reached\r\n")
+    monkeypatch.setattr(P, "HOME", home)
+    launcher = home / "bin" / "trirouter.cmd"
+    launcher.write_bytes(install_hooks.launcher_cmd(probe).replace('\r\n"', '\r\ncall "').encode("utf-8"))
+    monkeypatch.setattr(remote, "BIN", home / "bin")
+    monkeypatch.setattr(remote, "_ps", lambda script: (0, ""))
+    remote._win_loop("T", "loop.cmd", home, f'call "{probe}"', "")
+    loop = home / "bin" / "loop.cmd"
+    loop.write_bytes(re.sub(rb"timeout /t[^\r]*", b"exit /b", loop.read_bytes()))
+    for script in (launcher, loop):
+        done = subprocess.run(f'cmd /c "chcp {code_page} >nul & "{script}""', capture_output=True, timeout=30,
+                              env={**os.environ, "USERPROFILE": str(home)}, cwd=tmp_path)
+        assert b"reached" in done.stdout and not done.stderr, (script.name, done.stderr)

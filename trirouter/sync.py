@@ -3,6 +3,7 @@ completion, worker agents, the skill catalog. `--check` exits 1 when stale; `--p
 import contextlib
 import importlib.util
 import io
+import os
 import sys
 
 from . import catalog, completion, hub, manual, platforms as P
@@ -23,7 +24,9 @@ def is_checkout():
 
 
 def git(*args):
-    return P.run(["git", "-C", str(REPO), *args], timeout=30)
+    """git in this repository: `-C` alone loses to an inherited GIT_DIR, which may name another one."""
+    env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE")}
+    return P.run(["git", "-C", str(REPO), *args], timeout=30, env=env)
 
 
 def _docs(apply):
@@ -40,7 +43,7 @@ def _docs(apply):
 
 
 def _foreign_git_hooks():
-    folder = REPO / ".git" / "hooks"
+    folder = REPO / git("rev-parse", "--git-path", "hooks")[1]  # in a linked worktree: the main repository's
     return sorted(f.name for f in folder.iterdir() if f.is_file() and not f.name.endswith(".sample")) if folder.is_dir() else []
 
 

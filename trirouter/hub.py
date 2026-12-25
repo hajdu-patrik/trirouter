@@ -47,6 +47,16 @@ def target_of(p):
         return None
 
 
+def _first_hop(link):
+    """Where the link itself points, a further link there not followed."""
+    try:
+        raw = os.readlink(link).removeprefix("\\\\?\\")
+    except OSError:  # Windows, Python before 3.12: is_link() is also true for a cloud placeholder
+        return Path(link)
+    hop = Path(link).parent / raw
+    return Path(os.path.realpath(hop.parent)) / hop.name
+
+
 def owned(link):
     """A junction we created: it points into the hub or into the repo's skills/."""
     if not P.is_link(link):
@@ -54,6 +64,8 @@ def owned(link):
     t = target_of(link)
     if t is None:
         return False
+    if _first_hop(link).parent == target_of(HUB):  # the hub skill is itself a link, so realpath ends outside the hub
+        return True
     for base in (target_of(HUB), target_of(REPO_SKILLS)):
         # path containment, not a string prefix: ~/.skills-old is not inside ~/.skills
         if base is not None and (t == base or base in t.parents):
@@ -100,7 +112,7 @@ MIGRATE_SOURCES = {"claude": [CLAUDE_SKILLS], "codex": [CODEX_SKILLS, LEGACY_COD
 
 def migrate_plan():
     """(folders that can move into the hub, why the other skill folders cannot)."""
-    movable, skipped = [], []
+    movable, skipped, planned = [], [], set()
     sources = [src for p in PROVIDERS for src in MIGRATE_SOURCES.get(p, [])]
     for d in (d for src in sources if src.is_dir() for d in sorted(src.iterdir())):
         if d.name in APP_MANAGED or d.name.startswith(".") or P.is_link(d) or not d.is_dir():
@@ -111,7 +123,10 @@ def migrate_plan():
             skipped.append(f"{d.name}: unsafe folder name")
         elif (HUB / d.name).exists():
             skipped.append(f"{d.name}: already exists in the hub - resolve manually")
+        elif d.name.lower() in planned:  # moved second, it would land inside the first one
+            skipped.append(f"{d}: another tool's skill of this name moves into the hub - resolve manually")
         else:
+            planned.add(d.name.lower())
             movable.append(d)
     return movable, skipped
 
@@ -147,6 +162,8 @@ def cmd_link():
 
 def _scan_hub_skills():
     """Bundled skills ship with trirouter and are reviewed in this repository, so only the others are scanned."""
+    if HUB.is_dir() and (odd := sorted(p.name for p in HUB.iterdir() if catalog.is_skill_dir(p) and not catalog.safe_dir_name(p.name))):
+        print(f"[WARN] left out, rename the folder to letters, digits, . _ - only: {', '.join(map(repr, odd))}")
     skillscan.restore_allowed(HUB, SCAN.get("allow", ()), act)
     bundled = target_of(REPO_SKILLS)
     third_party = [s for s in hub_skills() if bundled is None or bundled not in (target_of(s) or s).parents]

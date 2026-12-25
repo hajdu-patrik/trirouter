@@ -67,6 +67,12 @@ def test_go_ahead_without_history_is_routed_normally(tmp_path, monkeypatch, caps
     assert last_log(tmp_path)["backend"] == "local"
 
 
+def test_a_question_in_between_does_not_replace_the_work_a_go_ahead_approves(tmp_path, monkeypatch, capsys):
+    for prompt in ("Refactor the whole backend architecture", "which model are you?", "ok go ahead"):
+        hook(monkeypatch, capsys, "UserPromptSubmit", {"prompt": prompt, "session_id": "q", "cwd": "/w"})
+    assert (last_log(tmp_path)["backend"], last_log(tmp_path)["task"]) == ("continuation", "code")
+
+
 def test_continuation_is_per_session_and_ends_with_the_session(tmp_path, monkeypatch, capsys):
     hook(monkeypatch, capsys, "UserPromptSubmit", {"prompt": "Write unit tests for the parser", "session_id": "a", "cwd": "/w"})
     hook(monkeypatch, capsys, "UserPromptSubmit", {"prompt": "yes", "session_id": "b", "cwd": "/w"})

@@ -1,5 +1,6 @@
 """Shell tab completion for `trirouter`, generated from manual.py: setup installs a script and one marked block in the
 shell's profile (fish and Clink autoload their folder), uninstall removes them; a changed profile keeps a `.bak`."""
+import codecs
 import os
 import re
 from pathlib import Path
@@ -677,16 +678,25 @@ def profile_block(shell):
     return f"{BEGIN}\n{body}\n{END}\n"
 
 
+def _from_codes(codes):
+    """Text from its comma-separated UTF-16 codes; "" when it is something else."""
+    try:
+        return b"".join(int(c).to_bytes(2, "little") for c in codes.split(",")).decode("utf-16-le")
+    except (ValueError, OverflowError):
+        return ""
+
+
 def powershell_profiles():
     """$PROFILE (current user, current host) of every installed PowerShell edition, asked from PowerShell itself
-    (Documents may be redirected, e.g. to OneDrive)."""
+    (Documents may be redirected, e.g. to OneDrive), as character codes: it prints in the console's code page."""
     found = []
     for exe in ("pwsh", "powershell") if P.IS_WINDOWS else ("pwsh",):
         path = P.find_exe(exe)
         if not path:
             continue
-        code, out = P.run([path, "-NoProfile", "-NonInteractive", "-Command", "$PROFILE.CurrentUserCurrentHost"], timeout=60)
-        line = (out.strip().splitlines() or [""])[-1].strip()
+        code, out = P.run([path, "-NoProfile", "-NonInteractive", "-Command",
+                           "[int[]][char[]]$PROFILE.CurrentUserCurrentHost -join ','"], timeout=60)
+        line = _from_codes((out.strip().splitlines() or [""])[-1])
         if code == 0 and line.lower().endswith(".ps1"):
             found.append(Path(line))
         elif not P.IS_WINDOWS:  # pwsh's documented default on macOS / Linux
@@ -728,6 +738,8 @@ def _write(path, text, label, apply, say, newline="\n", backup=False):
         return False
     say(("[DO]  " if apply else "[DRY] ") + f"{label}: {'update' if old is not None else 'create'} {path}")
     if apply:
+        if old is not None and path.read_bytes().startswith(codecs.BOM_UTF8):
+            text = "\ufeff" + text  # Windows PowerShell reads a profile without it in the ANSI code page
         (P.write_backed_up if backup else P.atomic_write)(path, text, newline=newline if old is None else style)
     return True
 

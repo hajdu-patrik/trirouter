@@ -28,7 +28,7 @@ def jload(p):
 
 
 def _hooks(cfg, event):
-    return [h for g in (cfg or {}).get("hooks", {}).get(event, []) for h in g.get("hooks", [])]
+    return [h for g in ((cfg or {}).get("hooks") or {}).get(event) or [] for h in g.get("hooks") or []]
 
 
 def _commands(cfg, event):
@@ -41,7 +41,7 @@ def has_hook(cfg, event):
 
 
 def mcp_entry(cfg):
-    return (cfg or {}).get("mcpServers", {}).get(integrations.MCP_NAME)
+    return ((cfg or {}).get("mcpServers") or {}).get(integrations.MCP_NAME)
 
 
 def interpreters(claude_settings, codex_toml):
@@ -56,9 +56,12 @@ def interpreters(claude_settings, codex_toml):
         cmd = (mcp_entry(cfg) or {}).get("command")
         if cmd:
             found.append((label, cmd))
-    m = re.search(r'\[mcp_servers\.' + re.escape(integrations.MCP_NAME) + r'\]\ncommand = "([^"]+)"', codex_toml or "")
+    m = re.search(r'\[mcp_servers\.' + re.escape(integrations.MCP_NAME) + r'\]\ncommand = ("(?:[^"\\]|\\.)+")', codex_toml or "")
     if m:
-        found.append(("Codex MCP", m.group(1)))
+        try:
+            found.append(("Codex MCP", json.loads(m.group(1))))  # written with \\ and \u00fa escapes
+        except ValueError:
+            pass
     return found
 
 
@@ -122,7 +125,7 @@ def report_mcp():
     ok = bool(mcp_entry(jload(P.claude_desktop_config())))
     line(ok, "Claude desktop (Chat/Cowork)", "" if ok else "missing - the app rewrites its config from memory: "
          f"close the Claude app, run {P.command_hint('setup --yes')}, reopen it")
-    cfg_toml = P.PATHS["codex_config"].read_text(encoding="utf-8") if P.PATHS["codex_config"].exists() else ""
+    cfg_toml = P.PATHS["codex_config"].read_text(encoding="utf-8", errors="replace") if P.PATHS["codex_config"].exists() else ""
     tool_line("codex", f"[mcp_servers.{integrations.MCP_NAME}]" in cfg_toml, "Codex")
     tool_line("antigravity", bool(mcp_entry(jload(P.PATHS["agy_mcp"]))), "Antigravity")
     return cfg_toml

@@ -29,7 +29,13 @@ Module map, the traps the code does not show, and what was verified about the th
   is run on its own and repeats both.
 - `append_line` and, on Windows, `store.load` trust this process's own last write while `P.file_identity` is unchanged; a
   write by another process changes it.
-- Quarantine deletes only folders directly inside `~/.trirouter/quarantine` and never follows links; SkillSpector runs
+- `route()` itself does not look for `#norouter` / `#privat`: every caller asks `core.is_private` first.
+- Every pattern that sees a prompt must be linear: a host stops the hook after 10 s and the safety question is lost with
+  it (`\d\d\s*x`, not `\d{2,}\s*x`; `test_no_pasted_text_keeps_the_hook_past_its_time_limit`).
+- cmd.exe reads a batch file in the console's code page: a path with an accent goes in as `%USERPROFILE%` or after
+  `chcp 65001`.
+- Quarantine deletes only entries directly inside `~/.trirouter/quarantine` and never follows links (a hub skill that is a
+  link is moved, restored and removed as a link); SkillSpector runs
   static (`--no-llm`) unless `skillscan.llm` is on, and without it skills are linked unscanned with a warning
   (`skillscan.strict`: neither linked nor in the catalog). A
   packaged Windows Python does not see uv's tool folder under `%APPDATA%`: the hint tells the user to reinstall

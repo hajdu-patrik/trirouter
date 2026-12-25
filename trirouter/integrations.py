@@ -52,16 +52,17 @@ def shim(module, command=None, hook=False):
 
 
 class Writer:
-    def __init__(self, apply, quiet=False):
+    def __init__(self, apply, quiet=False, creates=True):
         self.apply = apply
         self.quiet = quiet  # report changes only
+        self.creates = creates  # False (uninstall): a config file that does not exist is not created
         self.changes = 0
         self.failed = 0
 
     def write(self, path, content, label):
         path = Path(path)
         old = path.read_text(encoding="utf-8") if path.exists() else None
-        if old == content:
+        if old == content or (old is None and not self.creates):
             self.up_to_date(label)
             return
         self.changes += 1
@@ -117,7 +118,8 @@ def is_router_cmd(cmd):
 
 
 def hook_cmd(provider, event):
-    return f"{P.python_cmd()} {P.shell_arg(SHIM_HOOK)} {provider} {event}"
+    bash = provider == "claude"
+    return f"{P.python_cmd(bash)} {P.shell_arg(SHIM_HOOK, bash)} {provider} {event}"
 
 
 # An http hook is ours when it posts to the local daemon's /hook/<provider>/ path (any port: daemon.port may change).
@@ -158,7 +160,7 @@ def hook_entry(provider, event, transport="command", token=None):
 def _router_hooks(cfg):
     """Every hook entry of ours in a parsed settings.json / hooks.json."""
     return (h for groups in (cfg.get("hooks") or {}).values() if isinstance(groups, list)
-            for g in groups if isinstance(g, dict) for h in g.get("hooks", []) if is_router_hook(h))
+            for g in groups if isinstance(g, dict) for h in g.get("hooks") or [] if is_router_hook(h))
 
 
 def http_hook_tokens(cfg):
@@ -182,7 +184,7 @@ def has_router_hooks(path):
 def _strip_router(groups):
     kept = []
     for g in groups or []:
-        hs = [h for h in g.get("hooks", []) if not is_router_hook(h)]
+        hs = [h for h in g.get("hooks") or [] if not is_router_hook(h)]
         if hs:
             kept.append({**g, "hooks": hs})
     return kept
@@ -236,7 +238,7 @@ def claude_codex_hooks(path, provider, w, uninstall=False, claude_models=None, t
     """transport "http" or "command" (None: config.json hooks.transport; only Claude has http hooks). claude_models: the
     (main, subagent) model defaults, re-applied in the same write; uninstall removes the values trirouter set."""
     cfg = load(path)
-    hooks = cfg.setdefault("hooks", {})
+    hooks = cfg["hooks"] = cfg.get("hooks") or {}
     wanted = () if uninstall else HOOK_EVENTS[provider]
     transport = transport or core.hook_transport()
     token = None
@@ -353,20 +355,23 @@ AGY_EVENTS = ("PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation", "S
 
 
 def _strip_router_events(spec):
+    """Drops our hooks from the entry; True when that leaves it without any hook."""
+    ours = False
     for event in ("PreInvocation", "Stop"):
         if event in spec:
-            spec[event] = [h for h in spec[event] if not is_router_cmd(h.get("command"))]
-            if not spec[event]:
+            hooks = spec[event] or []
+            kept = [h for h in hooks if not is_router_cmd(h.get("command"))]
+            ours = ours or len(kept) < len(hooks)
+            if kept:
+                spec[event] = kept
+            else:
                 del spec[event]
+    return ours and not any(isinstance(value, list) for value in spec.values())
 
 
 def antigravity_hooks(path, w, uninstall=False):
     cfg = load(path)
-    for spec in cfg.values():
-        if isinstance(spec, dict):
-            _strip_router_events(spec)
-    cfg = {name: spec for name, spec in cfg.items()
-           if not isinstance(spec, dict) or any(k in spec for k in AGY_EVENTS)}
+    cfg = {name: spec for name, spec in cfg.items() if not (isinstance(spec, dict) and _strip_router_events(spec))}
     if not uninstall:
         cfg["router"] = {e: [{"type": "command", "command": hook_cmd("antigravity", e), "timeout": 10}]
                          for e in ("PreInvocation", "Stop")}
@@ -375,7 +380,7 @@ def antigravity_hooks(path, w, uninstall=False):
 
 def json_mcp(path, label, w, uninstall=False):
     cfg = load(path)
-    servers = cfg.setdefault("mcpServers", {})
+    servers = cfg["mcpServers"] = cfg.get("mcpServers") or {}
     if uninstall:
         servers.pop(MCP_NAME, None)
     else:
@@ -385,7 +390,10 @@ def json_mcp(path, label, w, uninstall=False):
 
 
 def codex_mcp(path, w, uninstall=False):
-    text = Path(path).read_text(encoding="utf-8-sig") if Path(path).exists() else ""
+    try:
+        text = Path(path).read_text(encoding="utf-8-sig") if Path(path).exists() else ""
+    except (OSError, UnicodeDecodeError) as exc:
+        raise BadConfig(f"{path} is not readable as UTF-8 ({type(exc).__name__}) - fix it, then re-run") from exc
     # The section ends at the next table or comment line (our agents block starts with one); the first one found is
     # replaced in place, any further one is dropped.
     pat = re.compile(r"\[mcp_servers\." + re.escape(MCP_NAME) + r"\]\n(?:\n|[^\[#\n].*(?:\n|\Z))*")
@@ -425,7 +433,7 @@ def install(providers=ALL, apply=False, uninstall=False, launcher=True, claude_m
             hooks=True, mcp=True):
     """The Writer: .changes files changed (or would change), .failed could not be. claude_models: (main, subagent)
     Claude model defaults to keep in settings.json; None re-applies the ones remembered in config.json."""
-    w = Writer(apply, quiet)
+    w = Writer(apply, quiet, creates=not uninstall)
     if not uninstall:
         install_shims(w)
     if launcher:
@@ -491,12 +499,20 @@ def launcher_py(python=None, windows=None, repo=None):
     return f"#!{exe}\n" + body
 
 
+def _batch_path(path):
+    """`path` for a batch file. cmd.exe reads that in the terminal's code page, so a profile folder with an accent is named
+    by %USERPROFILE%."""
+    if not path.isascii() and Path(path).is_relative_to(P.HOME):
+        return "%USERPROFILE%" + os.sep + str(Path(path).relative_to(P.HOME)).replace("%", "%%")
+    return path.replace("%", "%%")
+
+
 def launcher_cmd(python=None):
     """trirouter.cmd: the same interpreter as the hooks, python.exe (never pythonw.exe), all arguments passed on."""
     exe = str(python or P.python_exe())
     if any(ch in exe for ch in ('"', "\r", "\n", "\x00")):
         raise ValueError("unsafe python path")
-    exe = exe.replace("%", "%%")
+    exe = _batch_path(exe)
     return f'@echo off\r\nrem generated by the trirouter installer\r\n"{exe}" "%~dp0trirouter.py" %*\r\n'
 
 

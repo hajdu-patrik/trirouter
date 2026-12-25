@@ -15,12 +15,12 @@ DPAPI = "dpapi"
 
 PLAIN, PROTECTED, UNREADABLE, NONE = "plaintext", "protected", "unreadable", "none"
 
-_ASSIGN = r"\b\\?[\"']?\s*[=:]\s*\\?"  # after a label, which JSON quotes: `"token": `, `token=`
+_ASSIGN = r"\b\\?[\"']?\s*(?::=|=>|[=:])\s*\\?"  # after a label, which JSON quotes: `"token": `, `token=`
 # Each pattern keeps its `keep` group (a label, "Bearer", the URL user) and masks the `secret` after it: PEM private
 # keys, labeled passwords/tokens, bearer/basic auth, URL passwords, and vendor tokens by shape.
 _SECRET_RES = (
     re.compile(r"(?P<keep>-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)(?P<secret>[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$))"),
-    re.compile(r"(?P<keep>(?<![A-Za-z0-9])(?:password|passwd|passphrase|pwd|jelsz(?:[o\u00f3]|av)\w{0,8}|api[_-]?key"
+    re.compile(r"(?P<keep>(?<![A-Za-z0-9])(?:(?:pg|db)?password|(?<=_)pass|passwd|passphrase|pwd|jelsz(?:[o\u00f3]|av)\w{0,8}|api[_-]?key"
                r"|secret[_-]?key|access[_-]?key|(?:auth|api|access|refresh|github)[_-]?token|client[_-]?secret"
                r"|private[_-]?key|(?:webhook|jwt|session)[_-]?secret|x-trirouter-token)" + _ASSIGN +
                r"(?P<quote>[\"'])?)(?P<secret>(?(quote)(?:(?!(?P=quote))[^\n]){4,}|[^\s\"']{4,}))", re.I),
@@ -28,12 +28,14 @@ _SECRET_RES = (
     re.compile(r"(?P<keep>(?<![A-Za-z0-9])(?:token|secret)" + _ASSIGN + r"[\"']?)"
                r"(?P<secret>(?=[^\s\"']{0,100}\d)[^\s\"']{8,})", re.I),
     re.compile(r"(?P<keep>\b(?:bearer|basic)\s+)(?P<secret>[\w.~+/=-]{8,})", re.I),
-    re.compile(r"(?P<keep>://[^\s/:@]+:)(?P<secret>[^\s/@]+)(?=@)"),
+    re.compile(r"(?P<keep>://[^\s/:@]*:)(?P<secret>[^\s/@]+)(?=@)"),
+    # a JWT, also right after other characters (%3D, \n): the lookahead rejects a block without dots once, not from every eyJ
+    re.compile(r"(?P<keep>(?<![\w-])(?=[\w-]+\.[\w-]{10,}\.[\w-]{10})[\w-]*?)(?P<secret>eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})"),
     re.compile(r"(?P<keep>)(?P<secret>sk-[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|rk_(?:live|test)_[A-Za-z0-9]{16,}"
                r"|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|xox[a-z]-[\w-]{10,}|xapp-[\w-]{10,}"
                r"|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\bglpat-[A-Za-z0-9_-]{16,}|\bhf_[A-Za-z0-9]{20,}"
                r"|\bsbp_[A-Za-z0-9]{20,}|\bnpm_[A-Za-z0-9]{20,}|\bya29\.[A-Za-z0-9._-]{20,}"
-               r"|\b\d/0A[\w-]{20,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})"),
+               r"|\b\d/0A[\w-]{20,})"),
 )
 # Linear-time scan for generic long mixed-alphanumeric tokens (no lookahead backtracking on hyphenated logs).
 _LONG_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_+=-])[\w+=-]{32,}(?![A-Za-z0-9_+=-])")
