@@ -835,7 +835,7 @@ def _output_closed():
     """True when stdout's reader is gone (Windows reports a plain EINVAL); the unsent rest then goes to the null device,
     or Python would report it again at exit."""
     try:
-        sys.stdout.flush()
+        print(flush=True)  # a real write: after the failed one the buffer can be empty, and a flush alone succeeds
         return False
     except OSError:
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
