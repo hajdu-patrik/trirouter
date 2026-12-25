@@ -1,9 +1,11 @@
 """The MCP server's protocol answers and its three tools; the catalog and the router are fakes."""
 import json
+import subprocess
+import sys
 
 import pytest
 
-from trirouter import core, mcp_server, mcp_tools
+from trirouter import core, mcp_server, mcp_tools, platforms as P
 
 
 @pytest.fixture
@@ -53,6 +55,23 @@ def test_hostile_requests_are_answered_not_fatal(skills):
     assert mcp_server.respond("[" * 200_000)["error"]["code"] == -32700
     for name in (["x"], {"a": 1}, None):
         assert call("tools/call", {"name": name})["error"]["code"] == -32602
+    for method in (["x"], {"a": 1}, 5, None):
+        assert call(method)["error"]["code"] == -32600
+
+
+def test_half_a_surrogate_pair_does_not_end_the_server():
+    """A JavaScript client that cuts a string inside an emoji sends one; every later request must still be answered."""
+    requests = [{"id": "\ud800", "method": "ping"}, {"id": 1, "method": "x\udc00"}, {"id": 2, "method": "ping"}]
+    done = subprocess.run([sys.executable, "-m", "trirouter.mcp_server"], input="\n".join(map(json.dumps, requests)).encode(),
+                          capture_output=True, timeout=60, cwd=P.REPO)
+    assert done.returncode == 0 and [json.loads(line)["id"] for line in done.stdout.splitlines()] == ["\ud800", 1, 2]
+
+
+@pytest.mark.parametrize("tag", ["#privat", "#NoRouter"])
+def test_a_private_prompt_is_not_routed(monkeypatch, tag):
+    monkeypatch.setattr(core, "route", lambda *a, **k: pytest.fail("routed"))
+    text, is_error = mcp_tools.tool_route_prompt({"prompt": f"my secret plan {tag}"})
+    assert not is_error and "not routed" in text and "secret plan" not in text
 
 
 def test_route_prompt_returns_the_text_the_decision_and_the_skill(skills, monkeypatch):

@@ -148,9 +148,9 @@ def test_profiles_per_os(os_sim, monkeypatch, tmp_path):
 def test_powershell_profiles_are_asked_from_each_edition(os_sim, monkeypatch, tmp_path):
     os_sim("windows")
     monkeypatch.setattr(P, "find_exe", lambda exe: exe if exe in ("pwsh", "powershell") else None)
-    answers = {"pwsh": (0, r"C:\Users\u\OneDrive\Documents\PowerShell\Microsoft.PowerShell_profile.ps1"),
-               "powershell": (0, r"C:\Users\u\Documents\WindowsPowerShell\Microsoft.PowerShell_profile.ps1")}
-    monkeypatch.setattr(P, "run", lambda argv, timeout=30, env=None: answers[argv[0]])
+    answers = {"pwsh": r"C:\Users\u\OneDrive\Documents\PowerShell\Microsoft.PowerShell_profile.ps1",
+               "powershell": r"C:\Users\u\Documents\WindowsPowerShell\Microsoft.PowerShell_profile.ps1"}
+    monkeypatch.setattr(P, "run", lambda argv, timeout=30, env=None: (0, ",".join(str(ord(c)) for c in answers[argv[0]])))
     assert [PureWindowsPath(str(p)).parent.name for p in C.powershell_profiles()] == ["PowerShell", "WindowsPowerShell"]
     os_sim("linux", pwsh=True)  # no Windows PowerShell; pwsh failed to answer: its documented default
     monkeypatch.setattr(P, "run", lambda argv, timeout=30, env=None: (1, "boom"))
@@ -196,6 +196,33 @@ def test_install_replaces_an_old_block_in_place_and_keeps_crlf(home):
     raw = (h / ".bashrc").read_bytes()
     assert b"old line" not in raw and raw.count(C.BEGIN.encode()) == 1
     assert raw.startswith(b"A=1\r\n") and raw.endswith(b"B=2\r\n") and b"\n" not in raw.replace(b"\r\n", b"")
+
+
+def test_an_accented_folder_survives_every_code_page(monkeypatch, tmp_path):
+    """The console prints in its OEM code page, and Windows PowerShell reads a profile without a BOM as ANSI."""
+    profile = "C:\\Users\\\u00c1rp\u00e1d \U0001f600\\profile.ps1"
+    raw = profile.encode("utf-16-le")
+    codes = ",".join(str(int.from_bytes(raw[i:i + 2], "little")) for i in range(0, len(raw), 2))
+    monkeypatch.setattr(P, "IS_WINDOWS", True)
+    monkeypatch.setattr(P, "find_exe", lambda name: name if name == "powershell" else None)
+    monkeypatch.setattr(P, "run", lambda *a, **k: (0, codes + "\r\n"))
+    assert [str(p) for p in C.powershell_profiles()] == [profile]
+    monkeypatch.setattr(P, "run", lambda *a, **k: (0, "not a list"))
+    assert C.powershell_profiles() == []
+    monkeypatch.setattr(P, "python_exe", lambda: "C:\\Users\\\u00c1rp\u00e1d\\python.exe")
+    assert "'C:\\Users\\' + [char]0x00c1 + 'rp' + [char]0x00e1 + 'd\\python.exe'" in C.powershell_function()
+
+
+def test_a_powershell_profile_keeps_its_byte_order_mark(home):
+    """Windows PowerShell 5.1 reads a profile without one in the ANSI code page: the user's accents would break."""
+    _, ps_profile = home
+    ps_profile.parent.mkdir(parents=True)
+    mine = b"\xef\xbb\xbf" + "$x = 'árvíz'\r\n".encode("utf-8")
+    ps_profile.write_bytes(mine)
+    C.install(["powershell"], apply=True, say=quiet)
+    assert ps_profile.read_bytes().startswith(mine) and C.BEGIN.encode() in ps_profile.read_bytes()
+    C.remove(apply=True, say=quiet)
+    assert ps_profile.read_bytes().strip() == mine.strip()
 
 
 def test_dry_run_changes_nothing(home):

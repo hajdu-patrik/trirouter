@@ -300,8 +300,9 @@ def _win_loop(task, script_name, workdir, command, tail):
         raise ValueError(f"unsafe working directory: {wd!r}")
     script = BIN / script_name
     _check_script_path(script)
-    P.atomic_write(script, f'@echo off\nsetlocal DisableDelayedExpansion\ncd /d "{wd.replace("%", "%%")}"\n'
-                   + _loop_body(command), newline="\r\n")
+    body = f'cd /d "{wd.replace("%", "%%")}"\n' + _loop_body(command)
+    utf8 = "" if body.isascii() else "chcp 65001 >nul\n"  # cmd.exe reads the file in the code page of its (hidden) console
+    P.atomic_write(script, f"@echo off\nsetlocal DisableDelayedExpansion\n{utf8}{body}", newline="\r\n")
     _ps(f'Stop-ScheduledTask {_task(task)} -ErrorAction SilentlyContinue; ' + _stop_loop(script_name, tail))
     return _win_task(task, _conhost(), f'--headless cmd.exe /c "{script}"', wd)
 

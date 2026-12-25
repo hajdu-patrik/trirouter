@@ -174,7 +174,48 @@ def test_purge_removes_read_only_files(q):
     assert not entry.exists()
 
 
-def test_purge_refuses_a_link_out_of_the_quarantine_folder(q, tmp_path):
+def test_a_linked_skill_is_quarantined_restored_and_purged_as_a_link(q, tmp_path):
+    """A hub skill can be a link (relative on Linux and macOS) to the folder it is developed in: that one stays."""
+    source, hub_dir = put(tmp_path, "source", 0), tmp_path / "hub"
+    hub_dir.mkdir()
+    if P.IS_WINDOWS:
+        P.link_dir(hub_dir / "dev", source)
+    else:
+        os.symlink("../source", hub_dir / "dev")
+    for _ in range(2):
+        skillscan._move_to_quarantine(hub_dir / "dev", q / "dev", 100, "HIGH")
+        assert not os.path.lexists(hub_dir / "dev") and [r["name"] for r in skillscan.entries()] == ["dev"]
+        assert skillscan.restore(["dev"], hub_dir, lambda msg, fn: fn()) == (["dev"], [])
+        assert (hub_dir / "dev" / "SKILL.md").is_file() and not os.path.lexists(q / "dev")
+    skillscan._move_to_quarantine(hub_dir / "dev", q / "dev", 100, "HIGH")
+    assert skillscan.purge_expired(True, everything=True, say=None) == ["dev"]
+    assert list(q.iterdir()) == [] and (source / "SKILL.md").is_file()
+
+
+def test_a_link_is_never_copied_to_another_drive(q, tmp_path, monkeypatch):
+    """shutil.move falls back to copy + delete there, and before Python 3.12 that delete empties a junction's target."""
+    source = put(tmp_path, "source", 0)
+    P.link_dir(tmp_path / "hub" / "dev", source)
+    monkeypatch.setattr("shutil.move", lambda *a: pytest.fail("shutil.move on a link"))
+
+    def other_drive(*a):
+        raise OSError(18, "cross-device")
+    monkeypatch.setattr(skillscan.os, "rename", other_drive)
+    skillscan._move_to_quarantine(tmp_path / "hub" / "dev", q / "dev", 100, "HIGH")
+    assert P.is_link(q / "dev") and (source / "SKILL.md").is_file()
+
+
+@pytest.mark.skipif(not P.IS_WINDOWS, reason="junctions")
+def test_a_junction_to_a_folder_mklink_refuses_is_still_quarantined(q, tmp_path):
+    import _winapi
+    source = put(tmp_path, "R&D 100%", 0)
+    (tmp_path / "hub").mkdir()
+    _winapi.CreateJunction(str(source), str(tmp_path / "hub" / "dev"))
+    skillscan._move_to_quarantine(tmp_path / "hub" / "dev", q / "dev", 100, "HIGH")
+    assert P.is_link(q / "dev") and not os.path.lexists(tmp_path / "hub" / "dev") and (source / "SKILL.md").is_file()
+
+
+def test_purge_removes_only_the_link_to_a_folder_outside(q, tmp_path):
     outside = tmp_path / "precious"
     outside.mkdir()
     (outside / "keep.txt").write_text("keep", encoding="utf-8")
@@ -183,8 +224,7 @@ def test_purge_refuses_a_link_out_of_the_quarantine_folder(q, tmp_path):
     except OSError:
         pytest.skip("cannot create a link here")
     skillscan.write_sidecar(q / "trap", "trap", 100, "HIGH", NOW - timedelta(days=30))
-    assert not skillscan.inside_quarantine(q / "trap")
-    assert skillscan.purge_expired(True, now=NOW, days=3, say=None) == []
+    assert skillscan.purge_expired(True, now=NOW, days=3, say=None) == ["trap"] and not os.path.lexists(q / "trap")
     assert (outside / "keep.txt").read_text(encoding="utf-8") == "keep"
 
 

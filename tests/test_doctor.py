@@ -1,6 +1,7 @@
 """`doctor`'s hook and MCP sections against scratch config files, and the shared config.json reader."""
 import datetime
 import json
+import re
 
 import pytest
 
@@ -132,3 +133,41 @@ def test_session_model_line_says_the_sessions_were_switched_by_hand_when_sonnet_
     doctor.report_session_model(NOW)
     out = capsys.readouterr().out
     assert "already start on sonnet" in out and "switched by hand" in out and "--main" not in out
+
+
+def test_empty_sections_and_a_foreign_encoding_are_reported_not_fatal(machine, capsys):
+    machine["claude_settings"].write_text('{"hooks": null}', encoding="utf-8")
+    machine["codex_hooks"].write_text('{"hooks": {"Stop": null}}', encoding="utf-8")
+    machine["agy_mcp"].write_text('{"mcpServers": null}', encoding="utf-8")
+    machine["codex_config"].write_bytes(b"# caf\xe9\n[mcp_servers.trirouter]\ncommand = \"python\"\n")
+    doctor.report_hooks()
+    doctor.report_mcp()
+    assert re.search(r"\[OK\]  Codex +\n", capsys.readouterr().out)
+
+
+def test_an_empty_hook_list_inside_a_group_is_no_error(machine):
+    w = integrations.Writer(True)
+    for text in ('{"hooks": {"Stop": [{"hooks": null}]}}', '{"mine": {"Stop": null}}'):
+        for name in ("claude_settings", "agy_hooks"):
+            machine[name].parent.mkdir(parents=True, exist_ok=True)
+            machine[name].write_text(text, encoding="utf-8")
+        assert not integrations.has_router_hooks(machine["claude_settings"])
+        integrations.claude_codex_hooks(machine["claude_settings"], "claude", w, transport="command")
+        if "mine" in text:
+            integrations.antigravity_hooks(machine["agy_hooks"], w)
+    assert w.failed == 0 and integrations.has_router_hooks(machine["agy_hooks"])
+
+
+def test_an_accented_interpreter_of_codex_is_found(machine, tmp_path):
+    exe = tmp_path / "\u00c1rp\u00e1d" / "python.exe"
+    toml = f"[mcp_servers.trirouter]\ncommand = {json.dumps(str(exe))}\nargs = []\n"
+    assert ("Codex MCP", str(exe)) in doctor.interpreters({}, toml)
+
+
+def test_setup_fills_empty_sections_and_names_a_file_it_cannot_read(machine, capsys):
+    machine["claude_settings"].write_text('{"hooks": null}', encoding="utf-8")
+    machine["agy_mcp"].write_text('{"mcpServers": null}', encoding="utf-8")
+    machine["codex_config"].write_bytes(b"# caf\xe9\n")
+    w = integrations.install(apply=True, launcher=False)
+    assert w.failed == 1 and f"[FAIL] {machine['codex_config']} is not readable as UTF-8" in capsys.readouterr().out
+    assert integrations.has_router_hooks(machine["claude_settings"]) and machine["codex_config"].read_bytes() == b"# caf\xe9\n"

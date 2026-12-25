@@ -186,6 +186,8 @@ trirouter providers disable codex antigravity    # keep only Claude Code connect
 trirouter providers disable codex -n    # preview
 ```
 
+**Exit status:** 0 on success. 2 on a usage error. 1 when something could not be removed (the output says what).
+
 **See also:** [providers enable](#providers-enable), [providers status](#providers-status)
 
 ### providers enable
@@ -366,7 +368,7 @@ Delete expired quarantine entries now.
 trirouter quarantine purge [--all] [-y] [-n] [--quarantine-days=N]
 ```
 
-Permanently deletes the quarantined skills whose retention has run out (folder and metadata). With --all it deletes every entry, expired or not, after a confirmation. Only entries directly inside ~/.trirouter/quarantine are ever deleted; links are never followed.
+Permanently deletes the quarantined skills whose retention has run out (folder and metadata). With --all it deletes every entry, expired or not, after a confirmation. Only entries directly inside ~/.trirouter/quarantine are ever deleted; links are never followed, a skill that is a link loses only the link.
 
 | Flag | Value | Default | Remembered | Description |
 | --- | --- | --- | --- | --- |
@@ -673,6 +675,8 @@ Removes the router's hooks and MCP entries from Claude Code, Codex and Antigravi
 trirouter uninstall --dry-run    # show what would be removed
 trirouter uninstall    # remove it
 ```
+
+**Exit status:** 0 on success. 2 on a usage error. 1 when something could not be removed (the output says what).
 
 **See also:** [providers](#providers), [setup](#setup), [remote](#remote)
 

@@ -76,7 +76,29 @@ change, what changed rather than how; dates are ISO 8601.
 - Secrets with a Hungarian label, in JSON or under a bare `token` / `secret` label are masked before logging and JEV.
 - The safety question also covers deleting git branches and stashes, dropping a named table, formatting a drive by its
   letter, emptying the trash and closing an account.
-- A prompt cut in the middle of an emoji, or a transcript path with a null character, no longer loses its routing.
+- A prompt cut in the middle of an emoji, or a transcript path with a null character, no longer loses its routing, and
+  such a request no longer stops the MCP server.
+- `#norouter` / `#privat` also hold for the MCP tool `route_prompt`: such a prompt is not sent to JEV.
+- A long pasted block of digits, base64 or one repeated command no longer keeps the hook busy past its time limit, which
+  lost the safety question.
+- The safety question also covers git commands with `-C` / `-c`, combined short flags, mirrored pushes and more forms of
+  `git clean`, `git restore` and the Hungarian verbs for deleting.
+- A question about the session ("which model are you?") no longer makes the next "go ahead" forget the work before it.
+- An override tag inside pasted text no longer picks the model.
+- Secrets after `:=` or `=>`, under `PGPASSWORD`-like names and in a URL without a user name are masked too; a JEV key
+  with a trailing line end works and stays out of the error text.
+- A hub skill that is itself a link is recognised, quarantined, restored and purged as a link: only the link moves or goes.
+- Two tools' skills of the same name no longer end up inside each other when `setup` moves them to the hub.
+- `uninstall` creates no missing config file, keeps other tools' Antigravity hooks and, like `providers disable`, exits
+  with status 1 when something could not be removed.
+- `setup` and `doctor` cope with empty (`null`) hook or MCP sections, and name a Codex config that is not UTF-8.
+- The Windows launcher, restart loops and PowerShell completion work from a profile folder with an accent, a
+  Claude Code hook path with an apostrophe or `&` is quoted, and a PowerShell profile keeps its byte-order mark.
+- A skill folder whose name `skills` cannot scan or link is named in a warning and stays out of the catalog.
+- `cli-bridge` never starts an Antigravity CLI found in the current project, and ends the whole
+  process tree of the other CLI on a timeout or Ctrl+C.
+- Output cut short by a reader (`| head`) or holding a character outside the console's code page ends without a traceback.
+- `sync` finds the git hooks of a linked worktree and ignores an inherited `GIT_DIR`.
 - The project page is rebuilt when any commit of a push changed it, and an edited stylesheet reaches returning visitors.
 - Security hardening across skill linking, remote-access scripts, quarantine restore, MCP skill reads and provider
   validation, launcher/completion quoting, hot-reload symlink checks, backup/state permissions, secret redaction and

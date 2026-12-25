@@ -205,26 +205,35 @@ def python_exe_windowless():
     return exe
 
 
-def shell_arg(p):
-    """Short path on Windows (see short_path), shell-quoted on POSIX."""
+def shell_arg(p, bash=False):
+    """Short path on Windows (see short_path), quoted only for Git Bash and when it would trip over it (O'Brien): a host
+    that runs hooks through cmd.exe mangles the quotes. Shell-quoted on POSIX."""
     import shlex
     if IS_WINDOWS:
-        return short_path(p).replace("\\", "/")
+        path = short_path(p).replace("\\", "/")
+        return f'"{path}"' if bash and re.search(r"[ '&();]", path) else path
     return shlex.quote(str(p))
 
 
+def _utf16_units(text):
+    raw = text.encode("utf-16-le", "surrogatepass")
+    return [raw[i:i + 2] for i in range(0, len(raw), 2)]
+
+
 def ps_quote(value):
-    """PowerShell single-quoted literal; a smart quote would end the string there, so it becomes [char]0x...."""
+    """PowerShell single-quoted literal in plain ASCII, everything else as [char]0x....: a smart quote would end the string,
+    and Windows PowerShell reads a script without a BOM in the ANSI code page."""
     text = str(value).replace("\x00", "")
-    pieces = [p for p in re.split("([\u2018-\u201b])", text) if p]
-    parts = [f"[char]0x{ord(p):04x}" if "\u2018" <= p[0] <= "\u201b" else "'" + p.replace("'", "''") + "'" for p in pieces]
+    pieces = [p for p in re.split(r"([^\x00-\x7f])", text) if p]
+    parts = ["'" + p.replace("'", "''") + "'" if p.isascii() else
+             " + ".join(f"[char]0x{int.from_bytes(unit, 'little'):04x}" for unit in _utf16_units(p)) for p in pieces]
     if parts and parts[0].startswith("[char]"):
         parts.insert(0, "''")
     return "(" + " + ".join(parts) + ")" if len(parts) > 1 else "".join(parts) or "''"
 
 
-def python_cmd():
-    return shell_arg(python_exe())
+def python_cmd(bash=False):
+    return shell_arg(python_exe(), bash)
 
 
 TIMESTAMP = "%Y-%m-%dT%H:%M:%S"  # local time in every log and state file; sorts as text

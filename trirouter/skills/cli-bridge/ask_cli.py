@@ -5,6 +5,7 @@ import argparse
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -13,7 +14,6 @@ from pathlib import Path
 
 TIMEOUT_S = int(os.environ.get("CLI_BRIDGE_TIMEOUT", "600"))
 MAX_PROMPT_BYTES = 512 * 1024
-FALLBACK = {"agy": Path(os.environ.get("LOCALAPPDATA", "")) / "agy" / "bin" / "agy.exe"}
 OPTION_RE = re.compile(r"[A-Za-z0-9_.:/-]+")  # a model or effort name reaches the CLI as an argument: one plain word
 if os.name == "nt":
     # shutil.which and cmd.exe try the current folder first: a cloned repo could plant a codex.cmd or node.exe there
@@ -29,8 +29,9 @@ def find(exe):
         found = next((p for p in paths if os.access(p, os.X_OK) and os.path.isfile(p)), None)
     if found:
         return found
-    fb = FALLBACK.get(exe)
-    return str(fb) if fb and fb.is_file() else None
+    local = os.environ.get("LOCALAPPDATA", "")
+    fallback = os.path.join(local, "agy", "bin", "agy.exe")  # relative without LOCALAPPDATA: the current project's file
+    return fallback if exe == "agy" and os.path.isabs(local) and os.path.isfile(fallback) else None
 
 
 def plain_word(value):
@@ -98,6 +99,27 @@ def read_prompt(prompt_file):
     return data.decode("utf-8-sig", errors="replace").replace("\x00", "").strip()
 
 
+def run_cli(argv, stdin, env):
+    """(exit code, stdout, stderr). codex may be a .cmd that starts node: on a timeout or Ctrl+C the whole tree is ended,
+    a survivor would keep the pipes open. Its own session (POSIX) misses the caller's SIGTERM / SIGHUP: passed on too."""
+    if os.name != "nt":
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            if signal.getsignal(signum) == signal.SIG_DFL:  # nohup ignores SIGHUP: keep that
+                signal.signal(signum, lambda num, _frame: sys.exit(128 + num))
+    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, env=env, start_new_session=os.name != "nt")
+    try:
+        out, err = proc.communicate(stdin, timeout=TIMEOUT_S + 30)
+    except BaseException:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], stdin=subprocess.DEVNULL, capture_output=True)
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)  # not reaped yet, so the group still exists
+        proc.kill()
+        raise
+    return proc.returncode, out, err
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("tool", choices=["codex", "antigravity"])
@@ -128,18 +150,17 @@ def main():
     env = os.environ.copy()
     env["TRIROUTER_NESTED"] = "1"  # the CLI's own trirouter hooks must not route this prompt a second time
     try:
-        r = subprocess.run(argv, input=stdin, capture_output=True, timeout=TIMEOUT_S + 30, env=env,
-                           stdin=None if stdin is not None else subprocess.DEVNULL)
+        code, out, err = run_cli(argv, stdin, env)
     except subprocess.TimeoutExpired:
         print(f"cli-bridge: {exe_name} timed out ({TIMEOUT_S} s).", file=sys.stderr)
         return 3
     except OSError as exc:  # e.g. a prompt longer than a Windows command line (about 32,000 characters)
         print(f"cli-bridge: cannot start {exe_name}: {exc}", file=sys.stderr)
         return 2
-    sys.stdout.buffer.write(r.stdout)
-    if r.returncode:
-        sys.stderr.buffer.write(r.stderr[-4000:])
-    return r.returncode
+    sys.stdout.buffer.write(out)
+    if code:
+        sys.stderr.buffer.write(err[-4000:])
+    return code
 
 
 if __name__ == "__main__":

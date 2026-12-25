@@ -173,3 +173,14 @@ def test_router_hooks_are_found_in_antigravity_form_too(tmp_path):
     assert integrations.has_router_hooks(path)
     integrations.antigravity_hooks(path, w, uninstall=True)
     assert not integrations.has_router_hooks(path)
+
+
+def test_a_removal_that_failed_is_said_and_exits_1(config, calls, monkeypatch, capsys):
+    monkeypatch.setattr(cli.completion, "remove", lambda **_: 0)
+    monkeypatch.setattr(cli.remote, "remove", lambda *names: [("claude", False, "task could not be removed")])
+    invoke(["uninstall"])
+    assert cli.run_uninstall() == 1
+    out = capsys.readouterr().out
+    assert "Not everything could be removed" in out and "remote access removed" not in out
+    invoke(["providers", "disable", "codex"])
+    assert cli.run_providers("providers disable") == 1

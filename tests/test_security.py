@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -59,6 +60,9 @@ def test_hub_skills_and_migrate_skip_unsafe_folder_names(tmp_path, monkeypatch):
     monkeypatch.setattr(hub, "MIGRATE_SOURCES", {"claude": [claude_dir]})
     monkeypatch.setattr(hub, "PROVIDERS", ("claude",))
     assert [p.name for p in hub.hub_skills()] == ["good-skill"]
+    monkeypatch.setattr(catalog, "HUB", hub_dir)
+    monkeypatch.setattr(catalog, "SOURCES", [(hub_dir, False, ("claude",), None)])
+    assert [s["path"].rsplit("/", 1)[1] for s in catalog.build_catalog([])] == ["good-skill"]
     movable, skipped = hub.migrate_plan()
     assert movable == []
     assert any("bad&name: unsafe folder name" in s for s in skipped)
@@ -297,6 +301,11 @@ def test_secret_redact_catches_env_vars_truncated_pem_and_vendor_tokens():
         ("AWS_SECRET_ACCESS_KEY=abcd1234", "abcd1234"),
         ("CLIENT_SECRET=xyz999", "xyz999"),
         ("GITHUB_TOKEN=abc12345", "abc12345"),
+        ("PGPASSWORD=hunter22x psql", "hunter22x"),
+        ("DB_PASS=hunter22x", "hunter22x"),
+        ('password := "hunter22x"', "hunter22x"),
+        ("'password' => 'hunter22x'", "hunter22x"),
+        ("redis://:hunter22x@host:6379", "hunter22x"),
     ):
         redacted = secret.redact(line)
         assert val not in redacted and "[redacted]" in redacted, line
@@ -433,7 +442,7 @@ def test_ask_cli_reports_a_start_that_fails_and_never_hands_the_prompt_to_cmd(tm
     def too_long(argv, **kw):
         started.append(argv)
         raise OSError(206, "The filename or extension is too long")
-    monkeypatch.setattr(ask.subprocess, "run", too_long)
+    monkeypatch.setattr(ask.subprocess, "Popen", too_long)
 
     def bridge(exe):
         prompt = tmp_path / "tmp" / "p.txt"
@@ -445,6 +454,62 @@ def test_ask_cli_reports_a_start_that_fails_and_never_hands_the_prompt_to_cmd(tm
     assert code == 2 and "batch file" in err and not started
     code, err = bridge("C:/bin/agy.exe")
     assert code == 2 and "cannot start agy" in err and started
+
+
+@pytest.mark.skipif(P.IS_WINDOWS, reason="POSIX signals")
+def test_ask_cli_takes_the_cli_along_when_it_is_terminated(tmp_path):
+    marker = tmp_path / "pid"
+    code = (f"import runpy, sys; ask = runpy.run_path({str(P.PKG / 'skills' / 'cli-bridge' / 'ask_cli.py')!r}); "
+            f"ask['run_cli'](['/bin/sh', '-c', 'echo $$ > {marker}; exec sleep 25'], None, None)")
+    proc = subprocess.Popen([sys.executable, "-c", code])
+    try:
+        for _ in range(100):
+            if marker.exists() and marker.read_text().strip():
+                break
+            time.sleep(0.1)
+        proc.terminate()
+        assert proc.wait(10) == 143
+        with pytest.raises(ProcessLookupError):
+            for _ in range(50):  # until init has reaped it
+                os.kill(int(marker.read_text()), 0)
+                time.sleep(0.1)
+    finally:
+        proc.kill()
+
+
+def test_ask_cli_never_starts_the_projects_own_agy(tmp_path, monkeypatch):
+    planted = tmp_path / "agy" / "bin" / "agy.exe"
+    planted.parent.mkdir(parents=True)
+    planted.touch()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    ask = _load_ask_cli()
+    assert ask.find("agy") is None
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert ask.find("agy") == str(planted)
+
+
+def test_ask_cli_ends_a_cli_that_hangs_with_everything_it_started(tmp_path):
+    """npm's codex.cmd starts node: ending only cmd.exe leaves node with the pipes open, and the time limit never ends."""
+    ask = _load_ask_cli()
+    ask.TIMEOUT_S = -28  # the limit is this + 30 s
+    child = f'"{sys.executable}" -c "import time; time.sleep(25)"'
+    cli = tmp_path / ("codex.cmd" if P.IS_WINDOWS else "codex")
+    cli.write_text(f"@{child}\n" if P.IS_WINDOWS else f"#!/bin/sh\n{child}\nexit 0\n", encoding="utf-8")
+    cli.chmod(0o755)
+    started = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        ask.run_cli([str(cli)], b"hello", None)
+    assert time.monotonic() - started < 20
+
+
+def test_a_windows_path_with_an_apostrophe_is_quoted_for_the_hook_shell(monkeypatch):
+    monkeypatch.setattr(P, "IS_WINDOWS", True)
+    monkeypatch.setattr(P, "short_path", str)
+    assert P.shell_arg("C:\\Users\\O'Brien\\x.py", bash=True) == '"C:/Users/O\'Brien/x.py"'
+    assert P.shell_arg("C:\\Users\\O'Brien\\x.py") == "C:/Users/O'Brien/x.py"  # Codex, Antigravity: through cmd.exe
+    assert P.shell_arg("C:\\Users\\\u00c1rp\u00e1d~1\\x.py") == "C:/Users/\u00c1rp\u00e1d~1/x.py"
 
 
 def test_powershell_quoting_neutralizes_smart_quotes_and_rejects_bad_python_path(monkeypatch):
@@ -625,3 +690,38 @@ def test_file_lock_takeover_never_creates_nested_break_files(tmp_path, monkeypat
     assert not break_path.exists()
     assert not (tmp_path / "state.lock.break.break").exists()
     assert not any(p.endswith(".break.break") for p in opened)
+
+
+@pytest.mark.parametrize("filler", ["QUJD", "a.", "-", "eyJ", "/", "git push ", " ", "\n", "://", "password", "x(", "0", "_eyJ"])
+def test_no_pasted_text_keeps_the_hook_past_its_time_limit(filler, tmp_path, monkeypatch):
+    """A host stops the hook after 10 s, and the safety question is lost with it: no pattern may be quadratic."""
+    monkeypatch.setattr(core, "STATE_DIR", tmp_path)
+    prompt = "drop the users table. fix the bug in this code: git push " + filler * (60_000 // len(filler))
+    started = time.perf_counter()
+    _, text, hit, _ = core.route(prompt, "claude", backend="local")
+    secret.redact(prompt)
+    assert hit and "SAFETY" in text and time.perf_counter() - started < 4
+
+
+@pytest.mark.parametrize("before", ["", "Bearer%20", "id_token%3D", "x\\n", "state_"])
+def test_a_jwt_is_masked_whatever_stands_before_it(before):
+    token = "eyJ" + "hbGciOiJ" * 200 + ".eyJzdWIiOiIxIn0.c2lnbmF0dXJlMTIz"
+    assert "hbGci" not in secret.redact(f"see {before}{token} here") and "c2ln" not in secret.redact(before + token)
+
+
+def test_unclosed_paste_markers_are_split_in_linear_time():
+    started = time.perf_counter()
+    core.split_pasted("<pasted_content " * 20_000)
+    assert time.perf_counter() - started < 1
+
+
+def test_a_jev_key_with_a_line_end_works_and_never_reaches_the_error(monkeypatch):
+    """A key sourced from a CRLF .env file: http.client quotes the whole header in its error."""
+    monkeypatch.setenv("TYPESAFE_API_KEY", "tsk-hunter22\r\n")
+    assert core.jev_access({}) == ("typesafe", "tsk-hunter22")
+
+    def refuse(*args, **kwargs):
+        raise ValueError("Invalid header value b'Bearer tsk-hunter22\\r'")
+    monkeypatch.setattr(core, "classify", refuse)
+    error = core.route("Refactor the authentication module and explain each step", "claude", backend="jev")[3]
+    assert "ValueError" in error and "hunter22" not in error

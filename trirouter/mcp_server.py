@@ -43,6 +43,8 @@ def _handle(msg, tools):
     params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
     if mid is None:
         return None  # notification
+    if not isinstance(method, str):
+        return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32600, "message": "invalid request: method is not a string"}}
     if method == "initialize":
         result = {"protocolVersion": params.get("protocolVersion") or PROTOCOL,
                   "capabilities": {"tools": {"listChanged": False}},
@@ -80,7 +82,8 @@ def respond(line):
 
 def main():
     stdin = open(sys.stdin.fileno(), "r", encoding="utf-8", errors="replace", newline="\n", closefd=False)
-    stdout = open(sys.stdout.fileno(), "w", encoding="utf-8", newline="\n", closefd=False)
+    # half a surrogate pair (a client cut a string inside an emoji) goes out as its JSON escape instead of ending the server
+    stdout = open(sys.stdout.fileno(), "w", encoding="utf-8", errors="backslashreplace", newline="\n", closefd=False)
     for line in stdin:
         resp = respond(line) if line.strip() else None
         if resp:

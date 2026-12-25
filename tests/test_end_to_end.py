@@ -124,3 +124,17 @@ def test_the_mcp_server_routes_over_stdio_like_the_cli(env, decisions):
     for prompt, answer in zip(PROMPTS, answers[2:], strict=True):
         text = answer["result"]["content"][0]["text"]
         check(text[text.index("[router]"):], prompt, decisions[prompt])
+
+
+def test_a_reader_that_closes_the_pipe_early_gets_no_traceback(env):
+    for args in (("help", "setup"), ("route", "fix the bug")):
+        process = start(env, "trirouter", *args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        process.stdout.close()
+        assert (process.stderr.read(), process.wait(60)) == (b"", 1)
+        process.stderr.close()
+
+
+def test_a_name_outside_the_output_code_page_does_not_stop_the_report(env, tmp_path):
+    done = subprocess.run([sys.executable, "-m", "trirouter", "doctor"], cwd=env["HOME"], capture_output=True, timeout=60,
+                          env={**env, "PYTHONIOENCODING": "cp1252", "TRIROUTER_HOME": str(tmp_path / "Erd\u0151s"), "PATH": ""})
+    assert b"Traceback" not in done.stderr and b"Remote access" in done.stdout

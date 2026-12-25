@@ -17,7 +17,6 @@ GUARD_LOG = core.STATE_DIR / "logs" / "guard.jsonl"
 LOG_MAX = 16 * 1024 * 1024  # a log file is cut to its newer half beyond this (routing.jsonl trains the local model)
 CLAUDE_SETTINGS = P.PATHS["claude_settings"]  # only read: the fallback for the session's model
 SEEN = store.Store("antigravity_seen", ttl=24 * 3600, limit=200)  # Antigravity turns already routed
-SKIP_TAGS = ("#norouter", "#privat")
 NESTED_ENV = "TRIROUTER_NESTED"  # set by cli-bridge: the CLI it runs is already routed by the calling session
 # Harness-injected pseudo-prompts (background task results, reminders, subagent hand-backs) are not
 # user requests.
@@ -253,7 +252,7 @@ def prompt_output(provider, hook_event_name, raw):
 
     workspaces = payload.get("workspacePaths")
     cwd = _text(payload.get("cwd")) or (_text(workspaces[0]) if isinstance(workspaces, list) and workspaces else None) or ""
-    private = any(t in low for t in SKIP_TAGS)
+    private = core.is_private(prompt)
     queue = queue_state.on_submit(core.STATE_DIR, provider, _session_id(payload), cwd,
                                   "" if private else redact(" ".join(prompt.split()))[:60], _transcript_path(payload))
     if not private:
@@ -281,7 +280,8 @@ def route_and_log(prompt, provider, payload, cwd, queue):
         d, text, hit, error = core.route(prompt, provider, session_model=session_model, previous=previous)
         if error:
             entry["error"] = error
-        queue_state.remember(core.STATE_DIR, provider, session_id, d)
+        if not core.is_meta_question(prompt):  # "which model are you?" in between: a later "go ahead" means the work before
+            queue_state.remember(core.STATE_DIR, provider, session_id, d)
         if provider == "claude":
             remember_agent_budget(payload, d)
     except Exception as exc:  # e.g. a malformed routes.json: never block

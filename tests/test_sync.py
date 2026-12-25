@@ -290,3 +290,22 @@ def test_pre_commit_refuses_check_and_dry_run():
     said = []
     with pytest.raises(cliparse.UsageError, match="cannot be combined"):
         sync.main({"--pre-commit": True, "--check": True}, said.append)
+
+
+def test_a_linked_worktree_and_an_inherited_git_dir_keep_everyone_elses_hooks(checkout, tmp_path, monkeypatch):
+    """`core.hooksPath` is shared by every worktree, and GIT_DIR (set in a git hook) wins over `git -C`."""
+    linked, other = tmp_path / "linked", tmp_path / "other"
+    git(checkout, "worktree", "add", "-q", str(linked))
+    hook = checkout / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\n", encoding="utf-8")
+    monkeypatch.setattr(sync, "REPO", linked)
+    assert "your own hooks (pre-commit)" in sync._git_hook(True)[0][2]
+    hook.unlink()
+    other.mkdir()
+    git(other, "init", "-q")
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    assert sync._git_hook(True)[0][1]
+    monkeypatch.delenv("GIT_DIR")
+    assert git(linked, "config", "core.hooksPath").strip() == sync.HOOKS_DIR
+    assert "hooksPath" not in (other / ".git" / "config").read_text(encoding="utf-8")

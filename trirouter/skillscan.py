@@ -238,10 +238,26 @@ def write_sidecar(entry, name, risk, max_severity, quarantined_at):
     P.atomic_write(sidecar(entry), json.dumps(meta, indent=1))
 
 
-def _move_to_quarantine(skill, dest, risk, max_severity):
+def _move(src, dst):
+    """shutil.move, but a link moves as a link: a relative one breaks in another folder and is made again, and to another
+    drive shutil would copy a junction's target."""
     import shutil
+    if not P.is_link(src):
+        shutil.move(str(src), str(dst))
+        return
+    if os.path.isabs(os.readlink(src)):
+        try:
+            os.rename(src, dst)
+            return
+        except OSError:
+            pass  # another drive
+    P.link_dir(dst, os.path.realpath(src))
+    P.unlink_dir(src)
+
+
+def _move_to_quarantine(skill, dest, risk, max_severity):
     QUARANTINE.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(skill), str(dest))
+    _move(skill, dest)
     write_sidecar(dest, Path(skill).name, risk, max_severity, utcnow())
 
 
@@ -285,6 +301,14 @@ def inside_quarantine(path):
         return False
 
 
+def linked_entry(path):
+    """True for a link directly inside the quarantine folder (the hub skill was one): only the link is moved or removed."""
+    try:
+        return P.is_link(path) and Path(path).parent.resolve(strict=True) == QUARANTINE.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return False
+
+
 def _clear_readonly(func, path, *_):
     if not P.is_link(path):
         os.chmod(path, stat.S_IRWXU)
@@ -310,14 +334,17 @@ def _unlink_inner_links(root):
 
 def _delete_entry(entry):
     import shutil
-    if not inside_quarantine(entry):
-        raise OSError(f"refusing to delete {entry}: not a plain entry of the quarantine folder")
     entry = Path(entry)
-    _unlink_inner_links(entry)
-    if sys.version_info >= (3, 12):
-        shutil.rmtree(entry, onexc=_clear_readonly)
+    if linked_entry(entry):
+        P.unlink_dir(entry)
+    elif not inside_quarantine(entry):
+        raise OSError(f"refusing to delete {entry}: not an entry of the quarantine folder")
     else:
-        shutil.rmtree(entry, onerror=_clear_readonly)
+        _unlink_inner_links(entry)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(entry, onexc=_clear_readonly)
+        else:
+            shutil.rmtree(entry, onerror=_clear_readonly)
     side = sidecar(entry)
     if side.is_file() and not side.is_symlink():
         side.unlink()
@@ -379,7 +406,6 @@ def find_copies(name):
 def restore(names, hub, act):
     """Moves the newest quarantined copy of each name back to hub/<name> (unless that name is taken).
     Returns (restored names, problems)."""
-    import shutil
     restored, problems = [], []
     for name in names:
         copies = find_copies(name)
@@ -387,7 +413,7 @@ def restore(names, hub, act):
             problems.append(f"{name}: not in quarantine")
             continue
         src, skill = copies[-1]["entry"], copies[-1]["name"]
-        if not inside_quarantine(src) or not catalog.safe_dir_name(skill):
+        if not (inside_quarantine(src) or linked_entry(src)) or not catalog.safe_dir_name(skill):
             problems.append(f"{name}: refusing unsafe quarantine entry {skill!r}")
             continue
         hub_root = Path(hub)
@@ -399,7 +425,7 @@ def restore(names, hub, act):
             problems.append(f"{name}: {dest} already exists - remove or rename it first")
             continue
         act(f"skillscan: restore {src} -> {dest}", lambda s=src, d=dest: (
-            Path(hub).mkdir(parents=True, exist_ok=True), shutil.move(str(s), str(d)),
+            Path(hub).mkdir(parents=True, exist_ok=True), _move(s, d),
             sidecar(s).unlink(missing_ok=True)))
         restored.append(skill)
     return restored, problems

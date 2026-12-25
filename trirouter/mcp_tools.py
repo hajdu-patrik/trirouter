@@ -50,6 +50,8 @@ def tool_route_prompt(args):
         return f"Unknown provider {provider!r} (expected one of {', '.join(sorted(PROVIDERS))}).", True
     if not prompt:
         return "Empty prompt - nothing to route.", True
+    if core.is_private(prompt):
+        return core.PRIVATE_NOTE, False
     d, text, _, error = core.route(prompt, provider)
     decision = {k: d.get(k) for k in ("task", "level", "primary", "skill", "lang", "backend", "skill_candidates")}
     decision.update(model=d.get("route_model"), effort=d.get("route_effort") or d.get("effort"), agent=d.get("target_agent"))

@@ -5,7 +5,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import (__version__, banner, catalog, cliparse, completion, core, discovery, doctor, hooks, hub, integrations,
+from . import (__version__, banner, catalog, cliparse, completion, core, discovery, doctor, hub, integrations,
                interrupt, manual, platforms as P, remote, secret, skillscan, sync)
 
 CONFIG = P.STATE / "config.json"
@@ -501,9 +501,8 @@ def route_decision(prompt, provider):
     """No side effects: no queue state, no routing log. #norouter / #privat never leave this machine."""
     out = dict.fromkeys(ROUTE_KEYS)
     out.update(provider=provider, extra_agents=0, text="")
-    if any(tag in prompt.lower() for tag in hooks.SKIP_TAGS):
-        out.update(destructive=core.is_destructive(prompt), lang=core.lang.detect(prompt),
-                   note="#norouter / #privat: not routed, nothing sent to TypeSafe.")
+    if core.is_private(prompt):
+        out.update(destructive=core.is_destructive(prompt), lang=core.lang.detect(prompt), note=core.PRIVATE_NOTE)
         return out
     d, text, hit, error = core.route(prompt, provider)
     out.update(model=d.get("route_model"), effort=d.get("route_effort") or d.get("effort"), agent=d.get("target_agent"), tier=d["primary"],
@@ -644,17 +643,19 @@ def run_remote():
 
 
 def run_uninstall():
-    integrations.install(ALL, apply=not DRY, uninstall=True)
+    failed = integrations.install(ALL, apply=not DRY, uninstall=True).failed
     completion.remove(apply=not DRY, say=say)
     if DRY:
         say("[DRY] remote access: would remove the services and stop the daemons")
         say("Dry run: nothing was removed.")
-        return
-    report(remote.remove())
+        return 1 if failed else 0
+    failed += report(remote.remove())
     cfg = load_config()
     if cfg.pop("disconnected", None) is not None:  # nothing is connected any more: a new setup starts afresh
         save_config(cfg)
-    say("Hooks, MCP entries and remote access removed. Your skills stay in ~/.skills (and linked).")
+    say("Not everything could be removed: see the [FAIL] / [!!] lines above." if failed else
+        "Hooks, MCP entries and remote access removed. Your skills stay in ~/.skills (and linked).")
+    return 1 if failed else 0
 
 
 def run_providers(key):
@@ -729,11 +730,11 @@ def disconnect(names):
         say(f"[DRY] remote access of {', '.join(names)}: would remove the services and stop the daemons")
         say("Dry run: nothing was removed.")
         return 1 if w.failed else 0
-    report(remote.remove(names))
+    failed = w.failed + report(remote.remove(names))
     save_disconnected(core.disconnected({"disconnected": core.disconnected(load_config()) + names}))
     say(f"Switched off: {', '.join(names)}. setup, remote and the daily model check leave them alone until "
         f"`{P.command_hint('providers enable ' + ' '.join(names))}` connects them again.")
-    return 1 if w.failed else 0
+    return 1 if failed else 0
 
 
 def run_quarantine(key):
@@ -814,9 +815,31 @@ def usage_error(exc, prog):
 
 
 def main(argv=None):
-    """Runs a command; Ctrl+C / Ctrl+D end it with exit status 130 (see interrupt.run_guarded)."""
+    """Runs a command; Ctrl+C / Ctrl+D end it with exit status 130 (see interrupt.run_guarded), a reader that closes the
+    pipe early (`| head`) with 1."""
     argv = list(sys.argv[1:] if argv is None else argv)
-    return interrupt.run_guarded(_main, argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")  # a name outside the code page of a redirected output
+    try:
+        code = interrupt.run_guarded(_main, argv)
+        if sys.stdout:
+            sys.stdout.flush()
+        return code
+    except OSError:
+        if not _output_closed():
+            raise
+        return 1
+
+
+def _output_closed():
+    """True when stdout's reader is gone (Windows reports a plain EINVAL); the unsent rest then goes to the null device,
+    or Python would report it again at exit."""
+    try:
+        sys.stdout.flush()
+        return False
+    except OSError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return True
 
 
 def _main(argv):
