@@ -32,8 +32,10 @@ concurrency:
 
 jobs:
   checks:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The owner's own pushes and pull requests run on the owner's machine while it is on (it keeps the variable LOCAL_RUNNER a few
+    # minutes ahead of the clock); anything else, forks and re-runs included, runs on GitHub's runner.
+    runs-on: &linux ${{ github.run_attempt == 1 && github.actor == github.repository_owner && (github.event_name == 'push' && github.event.repository.pushed_at < fromJSON(vars.LOCAL_RUNNER || '{}').unix || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.updated_at < fromJSON(vars.LOCAL_RUNNER || '{}').iso) && 'razerblade16-local' || 'ubuntu-latest' }}
+    timeout-minutes: 60
     outputs:
       e2e: ${{ steps.changes.outputs.e2e }}
     steps:
@@ -80,10 +82,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [*linux , macos-latest, windows-latest]
         python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
