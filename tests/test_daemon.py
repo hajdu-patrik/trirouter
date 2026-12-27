@@ -379,6 +379,8 @@ def test_a_reload_does_not_wait_forever_for_a_stuck_request(monkeypatch):
     monkeypatch.setattr(daemon, "RELOAD_WAIT_S", 0.1)
     runner = daemon.HookRunner(keepalive=False)
     runner.active = 1  # a request that never finishes
+    # Its thread may start only after this test, wait for the stuck request and purge the package under a later test.
+    monkeypatch.setattr(runner, "warm_model", lambda: None)
     checks = []
     monkeypatch.setattr(runner.reloader, "stale", lambda: not checks and not checks.append(1))  # stale once
     monkeypatch.setattr(runner.reloader, "current", lambda: setattr(runner.reloader, "module", "fresh"))
