@@ -95,7 +95,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -e .[dev]
       - name: Unit tests
-        run: python -m pytest tests -q
+        run: python -m pytest tests -q -n 4
       - name: Package entry points
         run: |
           python -m trirouter --help
