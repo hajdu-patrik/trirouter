@@ -3,7 +3,7 @@
 import textwrap
 from typing import NamedTuple
 
-from . import platforms as P
+from . import __version__, platforms as P
 
 WIDTH = 78
 DOC_PROG = "trirouter"
@@ -438,7 +438,12 @@ _add(key="help", summary="Show the manual of a command",
                ("{prog} help quarantine purge", "a subcommand")),
      see_also=("doctor",))
 
+TAGLINE = "one prompt router for Claude Code, Codex and Antigravity"
 ORDER = ("setup", "providers", "models", "skills", "quarantine", "remote", "sync", "daemon", "learn", "doctor", "route", "uninstall", "help")
+GROUPS = (("Connect", ("setup", "providers", "remote", "uninstall")),
+          ("Route", ("route", "models", "learn")),
+          ("Skills", ("skills", "quarantine")),
+          ("Maintain", ("doctor", "sync", "daemon", "help")))
 
 # Flags of the bare program (no command): (long, short, help text)
 TOP_FLAGS = (("--version", "-V", "Print the version and exit."), ("--help", "-h", "Show the command list and exit."))
@@ -536,16 +541,21 @@ def flag_meta(f):
 
 
 def overview_lines(prog):
-    rows = [(c, COMMANDS[c]) for c in ORDER]
-    pad = max(len(c) for c, _ in rows) + 2
-    return [f"  {c:<{pad}}{_fmt(cmd.summary, prog)}" for c, cmd in rows]
+    pad = max(map(len, ORDER)) + 2
+    out = []
+    for title, names in GROUPS:
+        out += [f"{title}:", *(textwrap.fill(f"  {c:<{pad}}{_fmt(COMMANDS[c].summary, prog)}", width=WIDTH,
+                                             subsequent_indent=" " * (pad + 2)) for c in names), ""]
+    return out
 
 
-def render_overview(prog=None):
+def render_overview(prog=None, head=True):
+    """The command list; `head` False leaves out the name and purpose, which the banner already shows."""
     prog = prog or DOC_PROG
-    lines = [f"usage: {prog} <command> [subcommand] [flags]", "", "Commands:"]
+    lines = [f"trirouter {__version__}: {TAGLINE}", ""] if head else []
+    lines += [f"Usage: {prog} <command> [subcommand] [flags]", ""]
     lines += overview_lines(prog)
-    lines += ["", "Options:"]
+    lines += ["Options:"]
     labels = [f"{short}, {long}" for long, short, _ in TOP_FLAGS]
     lines += [f"  {label:<{max(map(len, labels)) + 2}}{doc}" for label, (_, _, doc) in zip(labels, TOP_FLAGS)]
     lines += ["", f"Run `{prog} help <command>` for details, e.g. `{prog} help skills`.",
@@ -575,7 +585,7 @@ def render_help(key, prog=None):
         if note:
             out.append(f"        {note}")
     out += ["", "EXIT STATUS", _wrap(c.exit_status or EXIT_STD, "    "), "", "SEE ALSO",
-            "    " + ", ".join(f"{prog} help {k}" for k in c.see_also)]
+            _wrap(", ".join(f"{prog} help {k}" for k in c.see_also), "    ")]
     return "\n".join(out)
 
 

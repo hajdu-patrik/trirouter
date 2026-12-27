@@ -2,6 +2,7 @@
 changes the machine: the PATH-editing functions are faked."""
 import io
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -71,8 +72,11 @@ def test_version_flag(capsys, flag):
 
 def test_overview_lists_exactly_the_commands_and_the_version_flag(capsys):
     _, out, _ = run(capsys)
-    rows = [line.split()[0] for line in out.split("Commands:\n")[1].split("\n\n")[0].splitlines()]
-    assert rows == ["setup", "providers", "models", "skills", "quarantine", "remote", "sync", "daemon", "learn", "doctor", "route", "uninstall", "help"]
+    for title, names in manual.GROUPS:
+        rows = re.findall(r"^  (\w+) ", out.split(f"{title}:\n")[1].split("\n\n")[0], re.M)
+        assert rows == list(names)
+    assert sorted(c for _, names in manual.GROUPS for c in names) == sorted(manual.ORDER)
+    assert max(map(len, out.splitlines())) < 80
     assert "-V, --version" in out and "-h, --help" in out
 
 

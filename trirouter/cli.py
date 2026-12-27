@@ -540,7 +540,7 @@ def run_route(argv):
 
 
 def welcome():
-    """The banner; a status line that says whether setup has run. Nothing outside a terminal."""
+    """The banner; a status line that says whether setup has run. False, and nothing, outside a terminal."""
     if integrations.SHIM_HOOK.exists():
         status = f"Active, decisions by: {core.jev_label(load_config())}"
     else:
@@ -548,6 +548,7 @@ def welcome():
     text = banner.render(status)
     if text:
         say(text)
+    return bool(text)
 
 
 def run_setup():
@@ -801,9 +802,10 @@ def quarantine_purge(cfg):
     return 0
 
 
-def show_help(inv):
+def show_help(inv, head=True):
     prog = program_name()
-    say(manual.render_overview(prog) if inv.kind == "overview" else manual.render_help(inv.key, prog))
+    page = manual.render_overview(prog, head) if inv.kind == "overview" else manual.render_help(inv.key, prog)
+    say(banner.paint(page))
     return 0
 
 
@@ -850,10 +852,8 @@ def _main(argv):
         inv = cliparse.resolve(argv, prog, install_py=prog == "python install.py")
     except cliparse.UsageError as exc:
         sys.exit(usage_error(exc, prog))
-    if not argv and inv.kind == "overview":
-        welcome()
     if inv.kind in ("help", "overview"):
-        return show_help(inv)
+        return show_help(inv, head=bool(argv) or not welcome())
     if inv.kind == "version":
         say(f"trirouter {__version__}")
         return 0

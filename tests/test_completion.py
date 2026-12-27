@@ -125,6 +125,7 @@ def test_clink_script_links_subcommands_values_and_the_quarantine_folders():
     assert 'clink.argmatcher("trirouter", "trirouter.cmd")' in text
     assert '"quarantine" .. k_quarantine' in text and '"restore" .. k_quarantine_restore' in text
     assert '"--auto=" .. p():addarg({"on", "off"})' in text
+    assert '["purge"] = "Delete expired quarantine entries now"' in text
     assert "quarantined,\n" in text and text.count(":nofiles()") >= len(manual.COMMANDS)
 
 
@@ -337,6 +338,7 @@ foreach ($line in @('trirouter mo', 'trirouter models --', 'trirouter models --a
   ($r.CompletionMatches | ForEach-Object CompletionText) -join ' '
 }
 (TabExpansion2 'trirouter mo').CompletionMatches.CompletionText
+(TabExpansion2 'trirouter quarantine p').CompletionMatches.ToolTip
 ''', encoding="utf-8")
     (tmp_path / "home" / "quarantine" / "some-skill").mkdir(parents=True)
     env = {**os.environ, "TRIROUTER_HOME": str(tmp_path / "home")}
@@ -345,7 +347,7 @@ foreach ($line in @('trirouter mo', 'trirouter models --', 'trirouter models --a
     assert out.returncode == 0 and not out.stderr.strip(), out.stderr
     assert out.stdout.splitlines() == ["models", "--discover --auto= --main= --subagent-model= --dry-run --help", "--auto=on --auto=off",
                                        "list restore purge", "--version -V --help -h",
-                                       "claude codex", "some-skill", "models"]
+                                       "claude codex", "some-skill", "models", "Delete expired quarantine entries now"]
 
 
 

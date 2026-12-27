@@ -1,11 +1,12 @@
 """What the user sees: the banner, the session greeting and a setup run that changes nothing or cannot ask."""
 import json
 import os
+import re
 import shutil
 
 import pytest
 
-from trirouter import __version__, banner, cli, core, hooks, hub, integrations as integ, platforms as P
+from trirouter import __version__, banner, cli, core, hooks, hub, integrations as integ, manual, platforms as P
 
 
 class Screen:
@@ -60,6 +61,18 @@ def test_banner_needs_room_and_an_encoding_that_has_its_characters(terminal, mon
     assert banner.render(stream=Screen()) == ""
 
 
+def test_help_pages_have_colors_only_on_a_terminal(terminal, monkeypatch):
+    page = manual.render_overview("trirouter")
+    painted = banner.paint(page, Screen())
+    assert all(f"{banner.TEAL}{c}{banner.RESET}" in painted for c in manual.ORDER)
+    assert re.sub(r"\033\[[\d;]*m", "", painted) == page
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert banner.paint(page, Screen()) == page
+    monkeypatch.delenv("NO_COLOR")
+    monkeypatch.setattr(P, "is_terminal", lambda stream: False)
+    assert banner.paint(page, Screen()) == page
+
+
 def test_welcome_says_whether_setup_has_run(monkeypatch, capsys):
     monkeypatch.setattr(banner, "render", lambda status: status)
     cli.welcome()
@@ -73,7 +86,7 @@ def test_python_dash_m_alone_shows_the_overview_and_changes_nothing(monkeypatch,
     monkeypatch.delenv("TRIROUTER_PROG", raising=False)
     monkeypatch.setattr(cli, "run_setup", lambda: pytest.fail("setup ran"))
     monkeypatch.setattr(cli, "program_name", lambda: "python -m trirouter")
-    assert cli.main([]) == 0 and "Commands:" in capsys.readouterr().out
+    assert cli.main([]) == 0 and "Usage: python -m trirouter" in capsys.readouterr().out
 
 
 def test_setup_without_a_terminal_or_yes_changes_nothing(monkeypatch, capsys):
