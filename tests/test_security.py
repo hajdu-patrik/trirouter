@@ -371,9 +371,10 @@ def test_hooks_user_request_preserves_embedded_closing_tag():
     assert hooks._user_request(raw) == "before </USER_REQUEST> after"
 
 
-def test_hooks_count_agent_call_enforces_hard_over_budget_cap():
+def test_hooks_count_agent_call_enforces_hard_over_budget_cap(monkeypatch):
     entry = {"budget": 0}
-    assert hooks._count_agent_call(entry) == "deny"
+    assert [hooks._count_agent_call(entry) for _ in range(3)] == ["deny"] * 3  # parallel calls of one message
+    monkeypatch.setattr(hooks, "SAME_BATCH_S", 0)
     for _ in range(hooks.HARD_OVER_BUDGET_CAP):
         assert hooks._count_agent_call(entry) == "allow"
     assert hooks._count_agent_call(entry) == "hard_deny"
@@ -697,3 +698,29 @@ def test_a_jev_key_with_a_line_end_works_and_never_reaches_the_error(monkeypatch
     monkeypatch.setattr(core, "classify", refuse)
     error = core.route("Refactor the authentication module and explain each step", "claude", backend="jev")[3]
     assert "ValueError" in error and "hunter22" not in error
+
+
+def test_a_secret_across_a_cut_never_reaches_jev(monkeypatch):
+    """The paste and a very long prompt are cut: redaction comes first, half a secret matches no pattern."""
+    sent = []
+    monkeypatch.setattr(core, "classify", lambda own, *a, pasted="", **k: sent.append(own + pasted) or core._mock_answers(own, [], None))
+    secret_url = "postgres://admin:hunter2SuperPw@db.example/x"
+    cut = core.JEV_PASTED_CHARS - len("postgres://admin:hunter2")
+    core.route("what is this? <pasted_content id=\"a\">" + "x " * (cut // 2) + secret_url + " y" * 900 + "</pasted_content>", "claude")
+    n = core.CLASSIFY_MAX_CHARS
+    core.route("a " * ((n - 24) // 2) + secret_url + " b" * 3 * n, "claude")
+    assert len(sent) == 2 and not any("hunter2" in text for text in sent)
+
+
+def test_a_key_with_a_line_break_is_no_key(monkeypatch):
+    for name in ("TYPESAFE_API_KEY", "JEV_OPENROUTER_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    assert core.jev_access({"typesafe_api_key": "abcdefgh1234\nZZsecondhalf"}) == (None, None)
+    assert core.jev_access({"typesafe_api_key": " abcdefgh1234\r\n"}) == ("typesafe", "abcdefgh1234")
+
+
+def test_a_clock_set_back_does_not_pause_jev_for_long(tmp_path, monkeypatch):
+    monkeypatch.setattr(core, "STATE_DIR", tmp_path)
+    for ahead, paused in ((30 * 86400, False), (core.JEV_COOLDOWN_S / 2, True)):
+        core.BREAKER.put(tmp_path, "jev", {"paused_until": time.time() + ahead})
+        assert core._jev_paused() is paused

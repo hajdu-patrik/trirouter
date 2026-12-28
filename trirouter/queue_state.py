@@ -27,10 +27,13 @@ def _fresh_entries(value, now):
 
 
 def _idle(transcript, now):
-    """True when the session's transcript has been silent for IDLE_S: its turn was cancelled or crashed (Claude runs no
-    Stop hook on Esc)."""
+    """True when the session's transcript and its subagents' (<session>/subagents/) have been silent for IDLE_S: its turn
+    was cancelled or crashed (Claude runs no Stop hook on Esc)."""
     try:
-        return bool(transcript) and now - os.stat(transcript).st_mtime > IDLE_S
+        if not transcript or now - os.stat(transcript).st_mtime <= IDLE_S:
+            return False
+        workers = os.path.join(os.path.splitext(transcript)[0], "subagents")
+        return not os.path.isdir(workers) or all(now - f.stat().st_mtime > IDLE_S for f in os.scandir(workers))
     except (OSError, TypeError, ValueError):  # ValueError: a null character in the path
         return False
 
@@ -46,9 +49,10 @@ def _prune(data, now, key, transcript):
     return fresh
 
 
-def on_submit(state_dir, provider, session_id, cwd, summary, transcript=None):
+def on_submit(state_dir, provider, session_id, cwd, summary, transcript=None, cancelled=lambda: False):
     """{"ahead": unfinished entries of this session, "others": other sessions in the same folder}. `transcript` is
-    stored with the entry, so other sessions can tell a silent session from a working one."""
+    stored with the entry, so other sessions can tell a silent session from a working one; cancelled(): the user
+    stopped this session's earlier work."""
     if not session_id:
         return {"ahead": [], "others": []}
     path = INFLIGHT.path(state_dir)
@@ -56,14 +60,17 @@ def on_submit(state_dir, provider, session_id, cwd, summary, transcript=None):
     key = _key(provider, session_id)
     norm_cwd = os.path.normcase(os.path.abspath(cwd)) if cwd else ""
     with INFLIGHT.lock(path) as lock:
-        data = _prune(store.load(path), now, key, transcript)
+        loaded = store.load(path)
+        data = _prune(loaded or {}, now, key, transcript)
+        if key in data and cancelled():
+            del data[key]
         ahead = list(data.get(key, []))
         others = [e for k, v in data.items() if k != key for e in v[:1] if norm_cwd and e.get("cwd") == norm_cwd]
         entry = {"ts": now, "cwd": norm_cwd, "summary": summary, "provider": provider}
         if transcript:
             entry["transcript"] = str(transcript)
         data.setdefault(key, []).append(entry)
-        if lock.held:
+        if lock.held and loaded is not None:
             store.save(path, data)
     return {"ahead": ahead, "others": others}
 

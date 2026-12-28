@@ -53,12 +53,22 @@ SAME_TICK_S = 0.05  # two writes this close can carry the same modification time
 
 
 def load(path):
-    """The map. This process's own last write is not read back on Windows, where a virus scanner makes that slow; a POSIX
+    """The map; {} for a missing or damaged file, None for one that cannot be read now (a virus scanner holds it): saving
+    over that would lose the other sessions' entries. This process's own last write is not read back on Windows, where a virus scanner makes that slow; a POSIX
     file system re-uses inode numbers, so there the identity proves too little."""
     identity, text = _WRITTEN.get(str(path), (None, None)) if P.IS_WINDOWS else (None, None)
     if identity and identity == P.file_identity(path) and time.time() - identity[3] / 1e9 > SAME_TICK_S:
         return json.loads(text)
-    return P.read_json(path, {}, kind=dict)
+    for wait_s in (0.01, 0.03, None):
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (FileNotFoundError, NotADirectoryError, ValueError):
+            return {}
+        except OSError:
+            if wait_s is None:
+                return None
+            time.sleep(wait_s)
 
 
 def save(path, data):
@@ -95,7 +105,7 @@ class Store:
 
     def get(self, state_dir, key):
         """The key's entry while it is fresh, else None."""
-        entry = load(self.path(state_dir)).get(key)
+        entry = (load(self.path(state_dir)) or {}).get(key)
         return entry if self._fresh(entry, time.time()) else None
 
     def _bounded(self, data, now):
@@ -112,6 +122,8 @@ class Store:
             if not lock.held:
                 return
             data = load(path)
+            if data is None:
+                return
             if entry is not None:
                 data[key] = {**entry, "ts": now}
             elif data.pop(key, None) is None:
@@ -124,7 +136,7 @@ class Store:
             if not lock.held:
                 return
             data = load(path)
-            if data.pop(key, None) is not None:
+            if data and data.pop(key, None) is not None:
                 save(path, data)
 
     def update(self, state_dir, key, change, missing=None):
@@ -132,13 +144,14 @@ class Store:
         from that dict (a counter is created and bumped in one step). -> (result, entry copy), or (None, None)."""
         path, now = self.path(state_dir), time.time()
         with self.lock(path) as lock:
-            data = load(path)
+            loaded = load(path)
+            data = loaded or {}
             entry = data.get(key)
             if not self._fresh(entry, now):
                 if missing is None:
                     return None, None
                 entry = data[key] = {**missing, "ts": now}
             result = change(entry)
-            if lock.held:
+            if lock.held and loaded is not None:
                 save(path, self._bounded(data, now))
             return result, dict(entry)

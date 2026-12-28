@@ -64,6 +64,7 @@ def test_a_worker_needs_the_opus_alias_and_a_free_effort(extra, workers):
     (None, None), ("", None), ("gpt-5.6-sol", None), ("gpt-5.6-codex", None), ("codex-mini", None), ("o4-mini", None),
     ("kimi-k3", "kimi"), ("k3.2-flash", "kimi"), ("deepseek-v4-pro", "deepseek"), ("glm-5.4", "glm"),
     ("gpt-oss:20b", "local"), ("deepseek-r1:8b", "local"), ("glm-5.3:cloud", "glm"), ("qwen/qwen3-coder", "local"),
+    ("openai/gpt-5.5", None), ("deepseek/deepseek-v4:free", "deepseek"), ("z-ai/glm-5.3:free", "glm"), ("moonshotai/kimi-k3:nitro", "kimi"),
 ])
 def test_codex_session_is_recognised_by_its_model(model, expected):
     found = vendors.from_codex_model(model)
@@ -161,6 +162,7 @@ def test_a_resumed_session_forgets_a_vendor_it_no_longer_uses(session, monkeypat
 def test_a_model_chosen_on_the_command_line_names_the_vendor(session, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://gateway.example")
     session("SessionStart", {"source": "startup", "model": "glm-5.3"})
+    session("SessionStart", {"source": "compact"})  # names no model
     assert "vendor=glm" in session("UserPromptSubmit", {"prompt": FIX})
     session("SessionStart", {"source": "startup", "model": "claude-opus-5"})
     assert "vendor=" not in session("UserPromptSubmit", {"prompt": FIX})

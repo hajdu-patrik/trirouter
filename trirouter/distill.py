@@ -99,7 +99,7 @@ def _usable(prompt):
 
 def records(text):
     """The JSON objects of a routing log, one per line; a torn, foreign or absurdly nested line is skipped."""
-    for line in text.splitlines():
+    for line in text.split("\n"):  # not splitlines: U+2028 inside a prompt is no line end
         try:
             r = json.loads(line)
         except (ValueError, RecursionError):
@@ -445,6 +445,8 @@ def train(apply=True, log=None, files=None, now=None):
                "alpha": ALPHA, "scale": SCALE, "reason": report["reason"], "table": table, "default": default,
                "efforts": efforts, "log": report["log"], "cv": report.get("cv"), "class_counts": report["classes"],
                **model}
+        if not report["enabled"]:
+            doc["features"] = {}  # it decides nothing: every prompt would still pay for parsing its vocabulary
         text = json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
         report["model_bytes"] = len(text.encode("utf-8"))
         report["vocab"] = len(model["features"])

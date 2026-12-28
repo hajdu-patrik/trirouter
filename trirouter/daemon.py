@@ -20,9 +20,9 @@ from .hotreload import HotReloader
 HOST = "127.0.0.1"  # never another interface: the hooks carry prompts
 DEFAULT_PORT = 47621
 IDLE_EXIT_S = 7 * 24 * 3600  # Remote Control sessions live for days; SessionStart restarts it anyway
-MAX_BODY = 2 * 1024 * 1024
+MAX_BODY = 16 * 1024 * 1024  # a pasted log must not cost the safety question
 MAX_TRAILERS = 32        # chunked transfer trailer lines: a rogue client must not pin a worker thread forever
-MAX_CONCURRENT = 32      # cap active request threads against local slowloris / connection floods
+MAX_CONCURRENT = 128     # an open session keeps idle connections, each holds a slot; cap active request threads against local slowloris / connection floods
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
 TOKEN_HEADER = "X-Trirouter-Token"
 PROVIDERS = P.PROVIDER_NAMES
@@ -168,6 +168,7 @@ class Server(ThreadingHTTPServer):
 
     def process_request(self, request, client_address):
         if not self._slots.acquire(blocking=False):
+            log(f"refused a connection: {MAX_CONCURRENT} are open")
             self.shutdown_request(request)
             return
         try:
@@ -439,7 +440,9 @@ def start(wait=2.0, check=True):
     if check and health(port):
         return True
     token(create=True)  # here, not in two racing daemons
-    if not P.spawn_detached(daemon_argv(port), cwd=str(P.REPO)):
+    # it serves every session: what marks this one as nested or as the model check's must not reach it
+    env = {k: v for k, v in os.environ.items() if k not in ("TRIROUTER_NESTED", "TRIROUTER_DISCOVERY_CHILD")}
+    if not P.spawn_detached(daemon_argv(port), env=env, cwd=str(P.REPO)):
         return False
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:

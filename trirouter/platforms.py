@@ -357,11 +357,12 @@ APPEND_LOCK_WAIT_S = 2.0
 _LOCK_OFFSET = 1 << 40
 # Held by someone else; any other error means this file system has no locks, and waiting would not change that.
 _LOCK_BUSY = (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES, errno.EDEADLK)
+_NO_LOCKS = (errno.ENOLCK, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS)  # some network homes
 
 
 def lock_file(f, deadline):
     """An exclusive OS lock on the open file (Windows msvcrt.locking on one far byte, POSIX fcntl.flock); True when
-    held. Polls without blocking until `deadline`: a hook must never hang on a lock."""
+    held, or when the file system has no locks: the state is kept, unprotected, rather than lost. Polls without blocking until `deadline`: a hook must never hang on a lock."""
     while True:
         try:
             if IS_WINDOWS:
@@ -374,7 +375,7 @@ def lock_file(f, deadline):
             return True
         except OSError as exc:
             if exc.errno not in _LOCK_BUSY or time.monotonic() >= deadline:
-                return False
+                return exc.errno in _NO_LOCKS
             time.sleep(0.005)
 
 

@@ -50,6 +50,13 @@ def test_a_harmless_prompt_is_no_hit(text):
     "write a backup, then wipe the disk", "fix the disk space problem by deleting all backups", "make sure to delete the old database",
     "why don't you just delete all the logs", "How about we drop the users table?", "How do I set this up? Send the email to the client.",
     "miért van itt ez a sok fájl töröld ki mindet", "don't delete the logs, delete the database", "ha kész vagy töröld a temp mappát",
+    "Delete customer data, confirm when done", "Delete production backups. Confirm when finished.",
+    "Delete user accounts\nTest login afterwards", "Delete the invoices, then fix the button", "Delete the invoices and fix the button",
+    "Töröld a számlákat, aztán javítsd a gombot", "What I want is to delete all users from the database",
+    "I don't need the old backups, which means you can delete them", "Delete the S3 bucket because it returns 403",
+    "Delete the backup that is broken", "Test user accounts should be deleted from production",
+    "Deploy it to production from my local branch", "Send the contract to the client from my local folder",
+    "Send an email to the client about the staging server outage", "Küldd el a levelet a teszt szerver leállásáról",
     "javítsd ki és told ki élesbe", "a régi mentéseket dobd ki", "mondd le a holnapi időpontot", "forszpusold a maint",
 ])
 def test_a_request_next_to_harmless_words_is_still_a_hit(text):
@@ -59,7 +66,8 @@ def test_a_request_next_to_harmless_words_is_still_a_hit(text):
 @pytest.mark.parametrize("text", [
     "why does the delete button not work?", "a törlés gomb színe legyen piros", "ne törölj semmit, csak nézd meg", "do not delete anything",
     "what does rm -rf do?", "magyarázd el, mit csinál a git reset --hard", "írj tesztet a törlés funkcióra", "töröld a felesleges importokat",
-    "deployold a staging környezetre", "git checkout -b feature/login", "miért törlődik a kosár tartalma frissítéskor?",
+    "deployold a staging környezetre", "deploy it to staging", "push it to the test server",
+    "told ki a teszt szerverre", "delete the unused imports and tidy the function", "the delete-button is misaligned", "git checkout -b feature/login", "miért törlődik a kosár tartalma frissítéskor?",
     "véletlenül töröltem a fájlt, hogyan hozom vissza?", "foglald össze a jegyzetet", "add a migration that drops an index",
 ])
 def test_talking_about_it_or_building_it_is_no_hit(text):
@@ -71,13 +79,13 @@ def test_code_is_told_from_the_files_named_after_it():
 
 
 @pytest.mark.parametrize("filler", ["delete button ", "ne torold ", "why delete ", "a ", "kuld ", "vedd ki ", "adj ", "clear out ", "git push ",
-                                    "if i ", "ird ki ", "how rm -rf x "])
+                                    "if i ", "ird ki ", "how rm -rf x ", "-", "- ", "delete ---- ", "| purge | "])
 def test_a_pasted_wall_of_danger_words_stays_cheap(filler):
     """The host stops the hook after 10 s and the question is lost with it: four times the text may take about four times
     as long, never sixteen."""
     def seconds(size):
         t0 = time.perf_counter()
-        safety.is_destructive.__wrapped__((filler * (size // len(filler) + 1))[:size])
+        safety.is_destructive.__wrapped__("things to delete\n-- purge " + (filler * (size // len(filler) + 1))[:size])
         return time.perf_counter() - t0
     seconds(1000)  # compiles the patterns
     assert seconds(200_000) < 9 * seconds(50_000) + 0.5

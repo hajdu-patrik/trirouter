@@ -36,7 +36,9 @@ def test_a_used_up_quota_is_named_and_ends(tools):
     ask.note_limit("codex", time.time() + 600)
     d, text, _, _ = core.route(HARD_CODE, "claude")
     assert d["verify"] == "" and "codex left out: no quota left until" in text
-    assert core.route("#codex " + HARD_CODE, "claude")[0]["primary"] == "cli:codex"  # asked for by name
+    named = core.route("#codex " + HARD_CODE, "claude")[0]
+    assert named["primary"] == "cli:codex"  # asked for by name
+    assert core.route("go ahead", "claude", previous=named)[0]["primary"] == "cli:codex"
     ask.note_limit("codex", time.time() - 1)
     assert core.route(HARD_CODE, "claude")[0]["verify"] == "codex"
     ask.note_limit("codex", None)
@@ -45,7 +47,7 @@ def test_a_used_up_quota_is_named_and_ends(tools):
 
 def test_a_hand_over_to_an_unavailable_tool_stays_in_the_session(tools, monkeypatch):
     monkeypatch.setattr(platforms, "find_exe", lambda name: None)
-    d = {"primary": "cli:antigravity", "verify": "", "backend": "local"}
+    d = {"primary": "cli:antigravity", "verify": "", "task": "study"}
     core.drop_unavailable_tools(d, {"cloud_replace": {"cli:antigravity": "main"}})
     assert d["primary"] == "main" and "notes" not in d
 
@@ -56,7 +58,11 @@ def test_a_hand_over_to_an_unavailable_tool_stays_in_the_session(tools, monkeypa
     ("You've hit your usage limit, try again at 12:30 AM.", (2026, 12, 29, 0, 30)),
     ("usage limit reached; try again in 2 days 3 hours 5 minutes", (2026, 12, 30, 18, 5)),
     ("Error 429: Too Many Requests", (2026, 12, 28, 16, 0)),
+    ("ERROR: usage limit reached, try again at 9 PM", (2026, 12, 28, 21, 0)),
+    ("ERROR: quota exceeded, try again in 1 week", (2027, 1, 4, 15, 0)),
+    ("ERROR: Rate limit reached. Please try again in 386ms.", None),
     ("stream disconnected before completion", None),
+    ("The new middleware adds a rate limit of 5/min to the login API.", None),
 ])
 def test_the_end_of_a_limit_is_read_from_the_message(message, end):
     assert _load_ask_cli().limit_end(message, NOW) == (time.mktime((*end, 0, 0, 0, -1)) if end else None)
@@ -68,9 +74,10 @@ def test_cli_bridge_reports_a_used_up_quota(tools, monkeypatch, capsysbinary):
     prompt = tools / "tmp" / "p.txt"
     monkeypatch.setattr(ask, "find", lambda exe: f"/bin/{exe}")
     monkeypatch.setattr("sys.argv", ["ask_cli.py", "codex", "--prompt-file", str(prompt)])
-    for answer, code in (((1, b"", b"ERROR: You've hit your usage limit, try again in 5 hours"), 4), ((0, b"about rate limits", b""), 0)):
+    for answer, code in (((1, b"", b"ERROR: You've hit your usage limit, try again in 5 hours"), 4), ((0, b"about rate limits", b""), 0),
+                         ((1, b"ERROR: the rate limit is 5", b"ERROR: stream disconnected"), 1)):
         prompt.write_text("review this", encoding="utf-8")
         monkeypatch.setattr(ask, "run_cli", lambda *a, answer=answer: answer)
         assert ask.main() == code
-        assert bool(tool_unavailable("codex")) == bool(code)
+        assert bool(tool_unavailable("codex")) == (code == 4)
     assert b"no codex quota left until" in capsysbinary.readouterr().err

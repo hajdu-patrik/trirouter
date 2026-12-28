@@ -107,6 +107,21 @@ def test_unknown_paths_and_malformed_bodies(server):
     assert call(server, "POST", "/hook/claude/UserPromptSubmit", b"not json") == (200, b"")
 
 
+def test_a_pasted_log_of_megabytes_still_gets_the_safety_question(server):
+    body = json.dumps({"session_id": "big", "prompt": "delete the production database\n" + "log line\n" * 260_000}).encode()
+    status, answer = call(server, "POST", "/hook/claude/UserPromptSubmit", body)
+    assert status == 200 and b"SAFETY:" in answer
+
+
+def test_the_daemon_never_inherits_a_nested_sessions_marks(monkeypatch):
+    seen = {}
+    monkeypatch.setenv("TRIROUTER_NESTED", "1")
+    monkeypatch.setattr(daemon, "health", lambda *a: None)
+    monkeypatch.setattr(daemon.P, "spawn_detached", lambda argv, env=None, cwd=None: seen.update(env) and False)
+    daemon.start(wait=0)
+    assert "PATH" in {k.upper() for k in seen} and "TRIROUTER_NESTED" not in seen
+
+
 def test_oversized_body_is_rejected_unread(server):
     with socket.create_connection(("127.0.0.1", server.server_port), timeout=10) as s:
         s.sendall((f"POST /hook/claude/UserPromptSubmit HTTP/1.1\r\nHost: 127.0.0.1\r\n{daemon.TOKEN_HEADER}: {TOKEN}\r\n"

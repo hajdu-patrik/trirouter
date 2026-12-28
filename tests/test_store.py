@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -95,14 +96,35 @@ def test_the_lock_of_a_killed_process_is_free_at_once(tmp_path):
 
 
 @pytest.mark.skipif(store.P.IS_WINDOWS, reason="a file system without locks is a POSIX matter")
-def test_a_file_system_without_locks_is_not_waited_for(tmp_path, monkeypatch):
+def test_a_file_system_without_locks_keeps_the_state_and_is_not_waited_for(tmp_path, monkeypatch):
     import fcntl
 
     def unsupported(*_args):
         raise OSError(errno.ENOLCK, "no locks available")
     monkeypatch.setattr(fcntl, "flock", unsupported)
     t0 = time.monotonic()
-    assert not store.FileLock(tmp_path / "x.lock").acquire(wait_s=5) and time.monotonic() - t0 < 1
+    notes = store.Store("notes")
+    notes.put(tmp_path, "a", {"n": 1})
+    assert notes.get(tmp_path, "a")["n"] == 1 and time.monotonic() - t0 < 1
+
+
+def test_a_file_that_cannot_be_read_now_is_not_overwritten(tmp_path, monkeypatch):
+    """A virus scanner can hold the file for a moment: the other sessions' entries must survive it."""
+    notes = store.Store("notes")
+    notes.put(tmp_path, "a", {"n": 1})
+    real = Path.read_text
+
+    def held(path, *a, **k):
+        if path.name == "notes.json":
+            raise PermissionError(13, "in use")
+        return real(path, *a, **k)
+    monkeypatch.setattr(Path, "read_text", held)
+    monkeypatch.setattr(store.P, "IS_WINDOWS", False)  # never answered from this process's own last write
+    notes.put(tmp_path, "b", {"n": 2})
+    notes.pop(tmp_path, "a")
+    assert notes.get(tmp_path, "a") is None and notes.update(tmp_path, "c", lambda e: "ran", missing={})[0] == "ran"
+    monkeypatch.setattr(Path, "read_text", real)
+    assert notes.get(tmp_path, "a")["n"] == 1
 
 
 def test_a_folder_that_cannot_be_written_is_no_lock_and_no_error(tmp_path):
@@ -177,8 +199,8 @@ def test_load_skips_its_own_last_write_but_sees_every_foreign_one(tmp_path, monk
     """The daemon serves all sessions while command hooks of other processes write the same file."""
     monkeypatch.setattr(store.P, "IS_WINDOWS", True)
     monkeypatch.setattr(store, "SAME_TICK_S", -60)
-    path, reads, real = tmp_path / "s.json", [], store.P.read_json
-    monkeypatch.setattr(store.P, "read_json", lambda *a, **k: reads.append(1) or real(*a, **k))
+    path, reads, real = tmp_path / "s.json", [], Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda *a, **k: reads.append(1) or real(*a, **k))
     store.save(path, {"n": [1]})
     mine = store.load(path)
     assert mine == {"n": [1]} and not reads

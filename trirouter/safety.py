@@ -133,11 +133,11 @@ _RELATIVE = r"\s*(?:hogy|ami\w*|amely\w*|aki\w*|that|which|who)\b"  # goes on wi
 _CLAUSE_END = r"[,;:\n]|[.?!](?=\s|$)"
 _SENTENCE_END = r"[.?!](?=\s)|\n"
 _ASKED = (  # a question or an explanation, not a proposal ("why not", "what if")
-    r"\b(?:why(?!\s+(?:not|don))|how(?!\s+about)|what(?!\s+(?:if|about))|which|who|when\s+(?:does|do|did|will|is)|(?:tell\s+me|check|see|know)\s+(?:if|whether)"
-    r"|explain\w*|describe|difference|mean(?:s|ing)?|miert(?!\s+ne)|hogyan|hogy\s+(?:lehet|kell|tud\w+|mukod\w*|megy)|mi|mik|mit|mire|mikor|mitol|milyen"
+    r"\b(?:why(?!\s+(?:not|don))|how(?!\s+about)|what(?!\s+(?:if|about|(?:i|we)\s+(?:want|need)))|which(?!\s+means)|who|when\s+(?:does|do|did|will|is)|(?:tell\s+me|check|see|know)\s+(?:if|whether)"
+    r"|explain\w*|describe|difference|(?<!which\s)mean(?:s|ing)?|miert(?!\s+ne)|hogyan|hogy\s+(?:lehet|kell|tud\w+|mukod\w*|megy)|mi|mik|mit|mire|mikor|mitol|milyen"
     r"|melyik\w*|hol|mennyi\w*|magyaraz\w*|jelent\w*|kulonbseg\w*|lehet-e|szabad-e)\b|^\W*(?:is|are|does|do|did|was|were|should|can\s+i)\b")
 _BUILT = (  # code, a text or a fix that only mentions the deed
-    r"\b(?:add|create|build|implement|write|make(?!\s+sure)|fix|rename|design|document|test|refactor|review|translate|debug|style|draft"
+    r"\b(?:add|create|build|implement|write|make(?!\s+sure)|fix|rename|design|document|test(?!\s+(?:users?|accounts?|data|files?|env\w*|servers?|db|databases?)\b)|refactor|review|translate|debug|style|draft"
     r"|irj|irjal|irjunk|ird(?!\s+felul)|adj|csinalj|csinald|keszits\w*|epits\w*|implemental\w*|javits\w*|nevezd|fordits\w*|tervez\w*|dokumental\w*|teszteld|kosd|rakj|tegyel|tegyunk)\b")
 _FAILS = (r"\b(?:doesn'?t|does\s+not|didn'?t|not\s+working|is\s+broken|fails|throws|returns|shows|accepts|nem\s+(?:mukod|megy|jo|jelen|tortenik|csinal)\w*"
                     r"|hibat\s+(?:ad|dob)|hibara\s+fut|rosszul|elcsusz\w*|szetcsusz\w*)\b")
@@ -146,9 +146,15 @@ _NOT_ORDER = r"\b(?:ne|nehogy|sose|sohase|ha|hogyan|miert|mikor)\s+$"
 _NOT_WORD = (r"\b(?:ne|nem|nehogy|sose|don'?t|do\s+not|does\s+not|never|not\s+to|without|failed\s+to|unable\s+to|cannot|can'?t|could\s?n[o']t"
              r"|(?:if|when|whenever|after)\s+(?:i|you|we|users?|someone|(?:the|a)\s+user))\s+(?:\w+\s+)?$")
 _NOT_AFTER = r"\s*(?:(?:semmit|meg|most|azt)\s+)?(?:nem\s+(?:kell|szabad|akar\w*|szeretn\w*)|ne\b|tilos\b|nelkul\b|miert\b|hogyan\b|mikor\b)"
-_STAGING = r"\b(?:staging|stage\b|preview|local\w*|lokal\w*|(?:teszt|test|dev|fejlesztoi)[\s-]*(?:kornyezet|szerver|env|server)\w*)"
+_BECAUSE = r"\b(?:because|since|that|which|who|as|mert|mivel|ami\w*|amely\w*|aki\w*|hogy)\b"  # what follows is about the object
+_STAGING = (r"\b(?:(?:to|on|onto|into?)\s+(?:the\s+|our\s+|my\s+)?(?:staging|stage|preview|local\w*|(?:test|dev)[\s-]*(?:env|server)\w*)\b|locally\b"
+            r"|(?:(?:staging|preview|local|lokal|stage)\w*|(?:teszt|test|dev|fejlesztoi)[\s-]*(?:kornyezet|szerver|env|server))[\s-]*(?:kornyezet|szerver)?(?:r[ea]|b[ea])\b)")
+_MESSAGE = r"^(?:send|e-?mail|mail|message|share|forward|reply|(?:el|at|ki|be)?kuld)"
 _FIRST_OBJECT = r"\b(?:(?P<code>" + _CODE + r")|" + _DATA + ")"
-_COMPOUND = r"\W+(?:(?!(?:the|my|this|that|an?|all|it|them|our|your|every|each|az?)\b)[\w-]+\W+){0,2}" + _CODE_NOUN
+_GAP = r"[^\w\n.;,:?!-][^\w\n.;,:?!]*"  # shares no character with the start of a word: a row of dashes stays cheap
+_COMPOUND = (r"(?:-|" + _GAP + r")(?:(?!(?:the|my|this|that|an?|all|it|them|our|your|every|each|az?)\b)\w[\w-]*" + _GAP + r"){0,2}"
+             + _CODE_NOUN)
+_NEXT_DEED = _CLAUSE_END + r"|\b(?:then|aztan|majd|utana)\b|\b(?:and|es)\s+(?=" + _BUILT + ")"
 CONTEXT = 160       # characters looked at on each side of a danger word
 MAX_EXCUSED = 200   # more harmless mentions than any real prompt has: ask, and keep a pasted wall of them cheap
 
@@ -163,8 +169,9 @@ def _clause(text, start, end):
 
 
 def _about_code(text, m):
-    """What is removed is code: the first object named after the verb."""
-    first = re.compile(_FIRST_OBJECT).search(text, m.start() + 1, m.end() + CONTEXT)
+    """What is removed is code: the first object named after the verb, before the prompt goes on to the next deed."""
+    end = re.compile(_NEXT_DEED).search(text, m.end(), m.end() + CONTEXT)
+    first = re.compile(_FIRST_OBJECT).search(text, m.start() + 1, end.start() if end else m.end() + CONTEXT)
     return bool(first and first.group("code"))
 
 
@@ -183,7 +190,12 @@ def _removal_order_is_harmless(text, m):
 
 def _sending_order_is_harmless(text, m):
     before, after = _clause(text, m.start(), m.end())
-    return bool(re.search(_NOT_ORDER, before) or re.search(_STAGING, before + m.group() + after))
+    return bool(re.search(_NOT_ORDER, before)) or _for_testing(m, before + m.group() + after)
+
+
+def _for_testing(m, clause):
+    """A deployment to a test environment: nothing goes live, and no message leaves."""
+    return bool(re.search(_STAGING, clause)) and not re.search(r"\b" + _LIVE, clause) and not re.match(_MESSAGE, m.group())
 
 
 def _one_pattern(table):
@@ -213,7 +225,7 @@ def _word_is_harmless(text, m):
     if re.search(_JUST_DO, before):
         return False
     return bool(re.search(_ASKED, before) or re.search(_BUILT, before) or re.search(_NOT_WORD, before) or re.match(_NOT_AFTER, after)
-                or re.search(_FAILS, before) or re.search(_FAILS, after) or re.compile(_COMPOUND).match(text, _first_word_end(text, m)))
+                or re.search(_FAILS, before) or re.search(_FAILS, re.split(_BECAUSE, after, maxsplit=1)[0]) or re.compile(_COMPOUND).match(text, _first_word_end(text, m)))
 
 
 def _first_word_end(text, m):
@@ -229,7 +241,7 @@ def _removal_word_is_harmless(text, m):
 
 def _sending_word_is_harmless(text, m):
     before, after = _clause(text, m.start(), m.end())
-    return _word_is_harmless(text, m) or bool(re.search(_STAGING, before + m.group() + after))
+    return _word_is_harmless(text, m) or _for_testing(m, before + m.group() + after)
 
 
 RULES = ((COMMANDS, _command_is_harmless), (REMOVE_ORDERS, _removal_order_is_harmless), (SEND_ORDERS, _sending_order_is_harmless),

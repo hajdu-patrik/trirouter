@@ -1,5 +1,5 @@
 """The "before prompt" hook of every tool (`python -m trirouter.hooks <provider> <event>`, always exit 0); the daemon
-calls handle(). Antigravity sends no prompt: it is read from the transcript."""
+calls handle(). Antigravity before 1.4.7 sends no prompt: it is read from the transcript."""
 import functools
 import hashlib
 import json
@@ -22,6 +22,7 @@ NESTED_ENV = "TRIROUTER_NESTED"  # set by cli-bridge: the CLI it runs is already
 # user requests.
 SYSTEM_PREFIXES = ("<task-notification", "<system-reminder", "[system notification", "<command-", "<local-command",
                    "caveat: the messages below", "<agent-message")
+SLASH_COMMAND_RE = re.compile(r"/[\w:.-]+(?:\s|$)")  # not a path ("/srv/data: delete it") and not a "//" comment
 STOP_EVENTS = ("Stop", "StopFailure", "SessionEnd", "Interrupt")  # Interrupt: Kimi Code, the user cancelled the turn
 PURGE_EVERY_S = 6 * 3600  # SessionStart: at most one quarantine purge per 6 hours
 
@@ -82,9 +83,36 @@ def _user_request(content):
     return AGY_MODE_PREFIX.sub("", body if opened and closed else content)
 
 
-def _transcript_prompt(path):
-    """(prompt, step index) of the transcript's latest user turn, or (None, None)."""
+INTERRUPTED = "[Request interrupted by user"  # what Claude Code writes on Esc, as a user message
+
+
+@guarded(False)
+def _was_interrupted(path):
+    """The user pressed Esc on the turn before (Claude runs no Stop hook then); the new prompt may already follow it."""
+    newer = 0
     for line in _transcript_tail(path) if path else []:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        kind = entry.get("type") if isinstance(entry, dict) else None
+        if kind == "assistant" or newer > 1:
+            return False
+        if kind == "user" and isinstance(entry.get("message"), dict):
+            content = entry["message"].get("content")
+            texts = [content] if isinstance(content, str) else [part.get("text") for part in content or [] if isinstance(part, dict)]
+            if any(isinstance(text, str) and text.startswith(INTERRUPTED) for text in texts):
+                return True
+            newer += 1
+    return False
+
+
+def _transcript_prompts(path):
+    """[(prompt, step index)] of the user turns in the transcript's tail, newest first."""
+    found = []
+    for line in _transcript_tail(path) if path else []:
+        if "USER_INPUT" not in line:
+            continue
         try:
             entry = json.loads(line)
         except ValueError:
@@ -93,33 +121,37 @@ def _transcript_prompt(path):
             continue
         text = _user_request(_text(entry.get("content")) or "").strip()
         if text:
-            return text, entry.get("step_index")
-    return None, None
+            step = entry.get("step_index")
+            found.append((text, step if type(step) is int else -1))
+    return found
 
 
 @guarded((None, None))
 def _antigravity_prompt(payload):
-    """(prompt, (turn key, transcript step)) of the current user turn; (None, None) without one and in a subagent, whose
-    task the parent wrote. The transcript can lag behind `lastUserInput`, which agy before 1.4.7 did not send."""
+    """(prompt, (turn key, [transcript steps with these words], newest user step)) of the current user turn; (None, None)
+    without one and in a subagent, whose task the parent wrote. The transcript can lag behind `lastUserInput`."""
     conversation = payload.get("conversationId", "")
     if payload.get("rootConversationId") not in (None, "", conversation):
         return None, None
-    text, step = _transcript_prompt(_text(payload.get("transcriptPath")))
-    said = _user_request(_text(payload.get("lastUserInput")) or "").strip()
-    if said and said != text:
-        text, step = said, None
-    return (text, (f"{conversation}:{_short_hash(text)}", step)) if text else (None, None)
+    turns = _transcript_prompts(_text(payload.get("transcriptPath")))
+    text = _user_request(_text(payload.get("lastUserInput")) or "").strip() or (turns[0][0] if turns else None)
+    if not text:
+        return None, None
+    steps = sorted(step for said, step in turns if said == text)
+    return text, (f"{conversation}:{_short_hash(text)}", steps, turns[0][1] if turns else -1)
 
 
 def _first_time(turn_key):
     """PreInvocation fires before every model call of a turn: only the first call of a user turn is routed. The same
-    words again are a new turn once the transcript has them at another step."""
-    key, step = turn_key
+    words again are a new turn once the transcript has a user step newer than the routed one."""
+    key, steps, newest = turn_key
 
     def mark(entry):
-        known = entry.get("step")
-        first = not entry.get("routed") or None not in (step, known) and step != known
-        entry.update(routed=True, step=known if step is None else step)
+        after = entry.get("after")  # the newest user step before the routed turn
+        ours = next((step for step in steps if after is not None and step > after), after)
+        first = after is None or newest > ours
+        if first:
+            entry["after"] = newest - 1 if steps and steps[-1] == newest else newest
         return first
     return bool(SEEN.update(core.STATE_DIR, key, mark, missing={})[0])
 
@@ -261,7 +293,7 @@ def prompt_output(provider, hook_event_name, raw):
                  "stdin_head": redact(raw[:2000].decode("utf-8", "replace"))[:80]})
         return ""
     low = prompt.lstrip().lower()
-    if len(prompt) < 3 or low.startswith(("/",) + SYSTEM_PREFIXES):
+    if len(prompt) < 3 and not core.is_continuation(prompt) or SLASH_COMMAND_RE.match(low) or low.startswith(SYSTEM_PREFIXES):
         return ""
     if provider == "antigravity" and turn_key and not _first_time(turn_key):
         return ""  # same user turn, later model call
@@ -270,7 +302,8 @@ def prompt_output(provider, hook_event_name, raw):
     cwd = _text(payload.get("cwd")) or (_text(workspaces[0]) if isinstance(workspaces, list) and workspaces else None) or ""
     private = core.is_private(prompt)
     queue = queue_state.on_submit(core.STATE_DIR, provider, _session_id(payload), cwd,
-                                  "" if private else redact(" ".join(prompt.split()))[:60], _transcript_path(payload))
+                                  "" if private else redact(" ".join(prompt.split()))[:60], _transcript_path(payload),
+                                  cancelled=lambda: _was_interrupted(_transcript_path(payload)))
     if not private:
         return render(route_and_log(prompt, provider, payload, cwd, queue), hook_event_name, provider)
     queue_text = queue_state.render(queue)  # #norouter / #privat: never sent to TypeSafe, only queue-protected
@@ -348,8 +381,9 @@ def record_session_model(payload, key):
 def record_vendor(payload):
     """SessionStart always runs as a command, so it alone sees the session's environment (the daemon's is another's)."""
     model = _text(payload.get("model"))  # `claude --model glm-5.3` leaves no trace in the environment
-    env = {**os.environ, "ANTHROPIC_MODEL": model} if model else os.environ
-    queue_state.remember_vendor(core.STATE_DIR, "claude", _session_id(payload), vendors.detect(env))
+    vendor = vendors.detect({**os.environ, "ANTHROPIC_MODEL": model} if model else os.environ)
+    if vendor or model or payload.get("source") not in ("compact", "clear"):  # the same process goes on: nothing new
+        queue_state.remember_vendor(core.STATE_DIR, "claude", _session_id(payload), vendor)
 
 
 @guarded(None)
@@ -427,6 +461,7 @@ def guard_enabled():
     return not (isinstance(guard, dict) and guard.get("agents") is False)
 
 
+SAME_BATCH_S = 2.0  # calls this soon after a denial belong to the same message: no answer to the denial yet
 HARD_OVER_BUDGET_CAP = 4  # hard ceiling on over-budget retries so a runaway loop cannot spawn unlimited subagents
 
 
@@ -437,8 +472,9 @@ def _count_agent_call(entry):
     calls = int(entry.get("calls") or 0) + 1
     if calls > budget + HARD_OVER_BUDGET_CAP:
         return "hard_deny"
-    if calls > budget and not entry.get("warned"):
-        entry["warned"] = True
+    denied = entry.get("warned")
+    if calls > budget and (not denied or time.time() - float(denied) < SAME_BATCH_S):
+        entry["warned"] = denied or time.time()
         return "deny"
     entry["calls"] = calls
     return "allow"

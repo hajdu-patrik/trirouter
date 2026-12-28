@@ -71,8 +71,10 @@ def from_codex_model(model):
     """The vendor behind the model id a Codex session reports, or None for OpenAI's own. An Ollama tag
     (`gpt-oss:20b`) is a local model whatever its name says."""
     name = (model or "").strip().lower()
-    if not name or OPENAI_MODEL.match(name):
+    if not name or OPENAI_MODEL.match(name.removeprefix("openai/").partition(":")[0] if "/" in name else name):
         return None
+    if "/" in name and (hosted := _by_model(name)):  # OpenRouter's `z-ai/glm-5.3:free`: its tag is no Ollama tag
+        return {"name": hosted, "workers": False}
     if ":" in name and not CLOUD_TAG.search(name):
         return {"name": "local", "workers": False}
     return {"name": _by_model(name) or "local", "workers": False}

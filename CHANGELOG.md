@@ -80,6 +80,17 @@ change, what changed rather than how; dates are ISO 8601.
   (setuptools 77 or newer); the test extra needs pytest 9.
 
 ### Fixed
+- A secret that sits where a long paste or prompt is cut no longer reaches JEV half masked, and an access key with a line
+  break is refused instead of showing up in an error text.
+- A prompt that starts with a file path or `//` is routed; only a real slash command is skipped.
+- Two-letter go-aheads ("ok", "go") continue the previous request and count as work in progress.
+- After Esc the next prompt is no longer told to finish the cancelled request first, and a session whose subagent is
+  still working keeps its protection.
+- Subagent calls that arrive together count against the budget one by one.
+- The hook daemon answers very long prompts and many open sessions, and ignores the marks of the session that started it.
+- A state file that cannot be read for a moment, or a file system without locks, no longer loses the sessions' state.
+- Models named through a gateway (`z-ai/glm-5.3:free`) are recognised as their vendor's.
+- A switched-off local routing model no longer slows every prompt down.
 - `doctor` no longer reports missing parts of tools that are not installed, the git hook only trirouter's developers need or
   a fresh, unused install as problems, and names the PATH line to add on macOS and Linux.
 - `setup --dry-run` no longer warns about folders that the real run creates.

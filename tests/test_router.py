@@ -51,6 +51,7 @@ def test_language(text, expected):
     ("ellenorizd hogy minden urlap tenyleg elkuldheto", "test"), ("Verify that the export still works", "test"),
     ("kerdezz ki a tortenelem tetelekbol", "study"), ("fogalmazz egy udvarias valaszt a foberlonek", "general"),
     ("milyen elonye van a mikroszolgaltatasoknak?", "qa"), ("the numbers jump around", "code"),
+    ("thanks", "general"), ("hello there", "general"), ("köszi szépen", "general"),
 ])
 def test_local_task(text, task):
     assert core.local_answers(text)["task"]["choice"] == task
@@ -374,6 +375,9 @@ def test_hook_antigravity_routes_last_user_input_before_the_transcript_has_it(mo
     assert "task=code" in call(lastUserInput="Fix the bug in the login function")["injectSteps"][0]["ephemeralMessage"]
     transcript((0, "Write pytest tests for the parser"), (9, "Write pytest tests for the parser"))
     assert call() is not None and call() is None  # the same words again, a new turn
+    assert call(lastUserInput="Thanks for that") is not None
+    transcript((0, "Write pytest tests for the parser"), (9, "Write pytest tests for the parser"), (12, "Thanks for that"))
+    assert call() is not None and call() is None  # again, before the transcript has it
 
 
 def test_hook_antigravity_leaves_subagents_alone(monkeypatch, capsys, tmp_path):

@@ -290,3 +290,69 @@ def test_post_tool_use_through_the_daemon_logs_the_subagent_model(tmp_path):
         srv.server_close()
     row = json.loads((tmp_path / "logs" / "subagents.jsonl").read_text(encoding="utf-8").splitlines()[-1])
     assert row["agent_type"] == "Plan" and row["resolved_model"] == "claude-sonnet-5-5"
+
+
+@pytest.mark.parametrize("prompt, routed", [
+    ("/srv/old_project: delete this folder with everything in it", True), ("// TODO drop the production database", True),
+    ("/var/lib/pg töröld ki az egészet", True), ("/compact", False), ("/plugin:review the last commit", False),
+])
+def test_a_path_at_the_start_is_no_slash_command(monkeypatch, capsys, prompt, routed):
+    assert ("SAFETY:" in run_main(monkeypatch, capsys, "UserPromptSubmit", {**PAYLOAD, "prompt": prompt})) is routed
+
+
+@pytest.mark.parametrize("word", ["ok", "go", "jó", "y"])
+def test_a_two_letter_go_ahead_continues_the_work_and_is_queue_protected(monkeypatch, capsys, tmp_path, word):
+    run_main(monkeypatch, capsys, "UserPromptSubmit", PAYLOAD)
+    run_main(monkeypatch, capsys, "Stop", PAYLOAD)
+    assert "continues the previous request" in run_main(monkeypatch, capsys, "UserPromptSubmit", {**PAYLOAD, "prompt": word})
+    assert "CONCURRENCY:" in run_main(monkeypatch, capsys, "UserPromptSubmit", {**PAYLOAD, "session_id": "s2"})
+    assert run_main(monkeypatch, capsys, "UserPromptSubmit", {**PAYLOAD, "prompt": "?!"}) == ""
+
+
+def test_the_prompt_after_esc_is_not_told_to_finish_the_cancelled_work(monkeypatch, capsys, tmp_path):
+    transcript = tmp_path / "t.jsonl"
+    lines = [{"type": "user", "message": {"role": "user", "content": "use regexes"}},
+             {"type": "assistant", "message": {"role": "assistant", "content": []}},
+             {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user]"}]}},
+             {"type": "user", "message": {"role": "user", "content": "no, write a tokenizer"}}]
+    payload = {**PAYLOAD, "transcript_path": str(transcript)}
+    for count, queued in ((2, True), (3, False), (4, False)):  # working; stopped; the new prompt is written already
+        transcript.write_text("".join(json.dumps(line) + "\n" for line in lines[:count]), encoding="utf-8")
+        run_main(monkeypatch, capsys, "Stop", payload)
+        run_main(monkeypatch, capsys, "UserPromptSubmit", payload)
+        out = run_main(monkeypatch, capsys, "UserPromptSubmit", {**payload, "prompt": "no, do not use regexes, write a tokenizer"})
+        assert ("QUEUE:" in out) is queued, count
+
+
+def test_a_session_whose_subagent_still_writes_is_not_silent(tmp_path):
+    transcript, worker = tmp_path / "s1.jsonl", tmp_path / "s1" / "subagents" / "agent-1.jsonl"
+    worker.parent.mkdir(parents=True)
+    old = time.time() - 2 * queue_state.IDLE_S
+    for path in (transcript, worker):
+        path.write_text("", encoding="utf-8")
+        os.utime(path, (old, old))
+    assert queue_state._idle(str(transcript), time.time())
+    os.utime(worker)
+    assert not queue_state._idle(str(transcript), time.time())
+
+
+def test_parallel_agent_calls_of_one_message_are_all_denied(monkeypatch, capsys):
+    entry = {"budget": 1}
+    assert [hooks._count_agent_call(entry) for _ in range(4)] == ["allow", "deny", "deny", "deny"]
+    entry["warned"] -= 2 * hooks.SAME_BATCH_S
+    assert hooks._count_agent_call(entry) == "allow"
+
+
+def test_a_line_separator_in_a_logged_prompt_does_not_tear_the_line():
+    from trirouter import distill
+    row = json.dumps({"backend": "jev", "prompt": "one\u2028two\u0085three"}, ensure_ascii=False)
+    assert [r["prompt"] for r in distill.records(row + "\n")] == ["one\u2028two\u0085three"]
+
+
+def test_the_home_folder_is_no_project_because_of_claudes_own_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(P, "HOME", tmp_path / "home")
+    for folder in ("home/.claude", "home/app/.claude", "work"):
+        (tmp_path / folder).mkdir(parents=True)
+    (tmp_path / "home" / "notes.txt").write_text("", encoding="utf-8")
+    assert core.foreign_project_note(f"read {tmp_path / 'home' / 'notes.txt'}", str(tmp_path / "work")) is None
+    assert core._project_root(tmp_path / "home" / "app") == tmp_path / "home" / "app"

@@ -7,7 +7,8 @@ Module map, the traps the code does not show, and what was verified about the to
 - `core.py` is the router: `route()` = override tag, continuation, classify (JEV, else the local keyword classifier /
   `distill.py`), `decide()` (`config/routes.json`, cost cap), `render()` (`config/targets.json`). JEV client, answer
   validation, decision cache and circuit breaker live here too. `safety.py` is the regex net of the safety question: a
-  danger word counts unless its clause asks about it, builds it or negates it; Hungarian imperatives always count. `lang.py` detects the language, `catalog.py` holds
+  danger word counts unless its own clause asks about it, builds it, reports it broken or negates it, or it removes code or deploys
+  to a test environment; what the next clause says never excuses it. `lang.py` detects the language, `catalog.py` holds
   the skill catalog and its pre-filter.
 - `vendors.py` recognises Kimi, DeepSeek, GLM or a local model behind Claude Code (`ANTHROPIC_BASE_URL`, models) or Codex (the
   payload's model); `config/vendors.json` holds their effort levels and agent cap, the `vendor` sections of `routes.json` and

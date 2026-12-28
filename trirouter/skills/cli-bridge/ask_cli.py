@@ -17,10 +17,13 @@ from pathlib import Path
 TIMEOUT_S = int(os.environ.get("CLI_BRIDGE_TIMEOUT", "600"))
 MAX_PROMPT_BYTES = 512 * 1024
 OPTION_RE = re.compile(r"[A-Za-z0-9_.:/-]+")  # a model or effort name reaches the CLI as an argument: one plain word
-LIMIT_RE = re.compile(r"usage limit|rate limit|quota|too many requests|\b429\b", re.I)
-LIMIT_AT_RE = re.compile(r"again at (?:([a-z]{3})[a-z]* (\d{1,2})[a-z]{0,2},? (\d{4}),? )?(\d{1,2}):(\d\d) ?([ap])m", re.I)
+LIMIT_RE = re.compile(r"^.{0,40}(?:error|you've hit|limit reached|exceeded|429).{0,200}$", re.I | re.M)
+LIMIT_WORDS_RE = re.compile(r"usage limit|rate limit|quota|too many requests", re.I)
+LIMIT_AT_RE = re.compile(r"again at (?:([a-z]{3})[a-z]* (\d{1,2})[a-z]{0,2},? (\d{4}),? )?(\d{1,2})(?::(\d\d))? ?([ap])m", re.I)
 LIMIT_IN_RE = re.compile(r"again in ((?:\d+(?:\.\d+)? ?[a-z]+[ ,]*){1,4})", re.I)
 MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+UNITS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+SHORT_LIMIT_S = 60      # a pause this short is over before the next prompt: the quota is not used up
 UNKNOWN_LIMIT_S = 3600  # the message names no time: the router tries the tool again an hour later
 if os.name == "nt":
     # shutil.which and cmd.exe try the current folder first: a cloned repo could plant a codex.cmd or node.exe there
@@ -110,18 +113,19 @@ def state_dir():
 
 
 def limit_end(text, now):
-    """When the quota is back according to a CLI's message, as a timestamp; None when it is about something else."""
-    if not LIMIT_RE.search(text):
+    """When the quota is back according to a CLI's error output, as a timestamp; None when it is about something else."""
+    if not any(LIMIT_WORDS_RE.search(line) for line in LIMIT_RE.findall(text)):
         return None
     if at := LIMIT_AT_RE.search(text):
         month, day, year, hour, minute, half = at.groups()
         date = (int(year), MONTHS.index(month.lower()) + 1, int(day)) if month and month.lower() in MONTHS \
             else time.localtime(now)[:3]
-        end = time.mktime((*date, int(hour) % 12 + 12 * (half.lower() == "p"), int(minute), 0, 0, 0, -1))
+        end = time.mktime((*date, int(hour) % 12 + 12 * (half.lower() == "p"), int(minute or 0), 0, 0, 0, -1))
         return end if end > now or month else end + 24 * 3600
     if wait := LIMIT_IN_RE.search(text):
-        units = {"d": 86400, "h": 3600, "m": 60, "s": 1}
-        return now + sum(float(n) * units.get(unit.lower(), 0) for n, unit in re.findall(r"(\d+(?:\.\d+)?) ?([a-z])", wait[1], re.I))
+        seconds = sum(float(n) * UNITS.get("ms" if unit.lower() in ("ms", "msec") else unit[0].lower(), 0)
+                      for n, unit in re.findall(r"(\d+(?:\.\d+)?) ?([a-z]+)", wait[1], re.I))
+        return now + seconds if seconds > SHORT_LIMIT_S else None
     return now + UNKNOWN_LIMIT_S
 
 
@@ -200,7 +204,7 @@ def main():
         print(f"cli-bridge: cannot start {exe_name}: {exc}", file=sys.stderr)
         return 2
     sys.stdout.buffer.write(out)
-    end = limit_end((out[-2000:] + err[-4000:]).decode("utf-8", "replace"), time.time()) if code else None
+    end = limit_end(err[-4000:].decode("utf-8", "replace"), time.time()) if code else None  # stdout is the model's answer
     if end or not code:
         note_limit(a.tool, end)
     if code:

@@ -140,7 +140,8 @@ def test_disabled_without_a_usable_log(state, rows, reason):
         return
     assert json.loads(distill.model_file().read_text(encoding="utf-8"))["enabled"] is False
     p = distill.predict("write a short thank you note to sigma about the beta dinner")
-    assert p is not None and p["confident"] is False   # a disabled model never claims to be sure
+    assert p is None or not p["confident"]   # a disabled model never claims to be sure
+    assert json.loads(distill.model_file().read_text(encoding="utf-8"))["features"] == {}  # nor costs every prompt its parsing
 
 
 def test_calibrate_picks_the_lowest_qualifying_threshold():

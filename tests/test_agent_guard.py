@@ -142,6 +142,7 @@ def route_prompt(monkeypatch, capsys, prompt, prompt_id="p1", session="s"):
 def test_guard_denies_once_over_the_budget_then_lets_the_retry_through(tmp_path, monkeypatch, capsys):
     route_prompt(monkeypatch, capsys, "What is the capital of France?")  # inline, no extra agents: budget 0
     out = run(monkeypatch, capsys, "PreToolUse", agent_call(subagent_type="coding-principles"))
+    monkeypatch.setattr(hooks, "SAME_BATCH_S", 0)  # the model has read the denial
     spec = out["hookSpecificOutput"]
     assert spec["hookEventName"] == "PreToolUse" and spec["permissionDecision"] == "deny"
     assert "allowed 0 subagent(s)" in spec["permissionDecisionReason"]
@@ -156,6 +157,7 @@ def test_guard_denies_once_over_the_budget_then_lets_the_retry_through(tmp_path,
 
 def test_guard_aligns_a_general_purpose_call_with_the_routed_worker(tmp_path, monkeypatch, capsys):
     route_prompt(monkeypatch, capsys, "#opus explain this")  # delegates to opus-worker-*: budget 1
+    monkeypatch.setattr(hooks, "SAME_BATCH_S", 0)
     call = agent_call(subagent_type="general-purpose", run_in_background=False)
     out = run(monkeypatch, capsys, "PreToolUse", call)
     spec = out["hookSpecificOutput"]
@@ -417,6 +419,6 @@ def test_wrong_type_json_in_a_state_file_counts_as_empty(tmp_path, monkeypatch, 
     hooks.CLAUDE_SETTINGS.write_text('"opus"', encoding="utf-8")
     assert P.read_json(tmp_path / "config.json", 5, kind=list) == [1, 2]
     assert core.user_config() == {} and core.model_overrides() == {} and hooks._settings_family() is None
-    assert hooks._first_time("t1") and not hooks._first_time("t1")
+    assert hooks._first_time(("t1", [], -1)) and not hooks._first_time(("t1", [], -1))
     out = run(monkeypatch, capsys, "UserPromptSubmit", {"session_id": "s", "prompt": "Write a function that sums a list"})
     assert "[router]" in out["hookSpecificOutput"]["additionalContext"]

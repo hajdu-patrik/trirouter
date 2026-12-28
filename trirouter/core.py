@@ -90,7 +90,10 @@ def clip(text):
     """The first and last CLASSIFY_MAX_CHARS characters of a very long text: classification stays fast whatever is pasted
     (the destructive check still reads the whole prompt)."""
     n = CLASSIFY_MAX_CHARS
-    return text if len(text) <= 2 * n else f"{text[:n]}\n...\n{text[-n:]}"
+    if len(text) <= 2 * n:
+        return text
+    text = secret.redact(text)  # before the cut: half a secret is no longer recognised, and this text goes to JEV
+    return f"{text[:n]}\n...\n{text[-n:]}"
 
 
 def language_of(prompt):
@@ -277,7 +280,7 @@ LOCAL_TASK_RE = {
           r"szerinted|jobb mint|better than|hogy(an)? (tudom|lesz|mukod\w*|epul\w*|tanul\w*|lehet)|miben mas|"
           r"mire (jo|valo|hasznal)|mondd? el|mesel|melyik a jobb|melyiket valassz|\bshould i\b|how (do|can) i\b|"
           r"hogy van az|mit gondolsz",
-    "general": r"\birj\b|fogalmaz|helyesiras|\bford(its?d)? le\b|\bvers(et|ike)?\b|level(et|e)\b|lefordit|\bleforditan|udvarias|meghivo|onelet|"
+    "general": r"^\W*(thanks|thank you|hello|hey|hi|koszi|koszonom|szia|sziasztok|joke|vicc\w*)\b|\birj\b|fogalmaz|helyesiras|\bford(its?d)? le\b|\bvers(et|ike)?\b|level(et|e)\b|lefordit|\bleforditan|udvarias|meghivo|onelet|"
                r"motivacios|kiadasai|beosztas|menetrend|program(ot|ja)? a hetveg|bevasarl|\butazas|\bunnep|"
                r"\bszuletesnap|\beskuvo|\bbeszedet|\bszoveget|\bmenuterv|\bnevotlet|\breadme|\blicen[cs]e\b|"
                r"\breply with|\bsay\b|keszits|tervezd|szervezd|rendezd|\blista|e-?mail|\blevel|mappa|fajl|"
@@ -459,7 +462,7 @@ def jev_access(cfg):
     A stored key may be protected (secret.py); one that cannot be decrypted here counts as no key."""
     for channel, env, field in JEV_KEYS:
         key = (os.environ.get(env) or secret.reveal(cfg.get(field))).strip()  # a CRLF .env file leaves a \r on it
-        if key:
+        if re.fullmatch(r"[!-~]+", key):  # a line break inside would end up in an error text, half of the key unmasked
             return channel, key
     return None, None
 
@@ -984,7 +987,8 @@ BREAKER = store.Store("jev_breaker")
 
 def _jev_paused():
     entry = BREAKER.get(STATE_DIR, "jev") or {}
-    return isinstance(entry.get("paused_until"), (int, float)) and time.time() < entry["paused_until"]
+    until = entry.get("paused_until")
+    return isinstance(until, (int, float)) and 0 < until - time.time() <= JEV_COOLDOWN_S  # a clock set back never pauses it longer
 
 
 def _jev_failed():
@@ -1155,7 +1159,7 @@ def decide(answers, routes, skills_by_name=None, prompt=""):
 def drop_unavailable_tools(d, routes):
     """No cross-check by, and no hand-over to, a tool that cannot answer; an override tag asks for it by name and stays."""
     for key, tool in (("verify", d.get("verify")), ("primary", d["primary"].partition("cli:")[2])):
-        reason = tool_unavailable(tool) if tool and d["backend"] != "override" else ""
+        reason = tool_unavailable(tool) if tool and d["task"] != "override" else ""
         if reason:
             d[key] = "" if key == "verify" else routes.get("cloud_replace", {}).get(d["primary"], "main")
             if "quota" in reason:
@@ -1373,7 +1377,7 @@ def _project_root(path):
     node = path if path.is_dir() else path.parent
     for _ in range(50):
         if node.exists() and ((node / "CLAUDE.md").is_file() or (node / "AGENTS.md").is_file()
-                              or (node / ".claude").is_dir()):
+                              or (node / ".claude").is_dir() and node != platforms.HOME):  # ~/.claude: Claude's own
             return node
         parent = node.parent
         if parent == node:
@@ -1449,7 +1453,7 @@ def _route_answers(own, pasted, candidates, effort, models, fast, backend, pre_l
         return _mock_answers(own, candidates, effort, base=pre_local), None
     try:
         return classify(own, candidates, backend="local" if fast else backend, effort=effort, models=models,
-                        pasted=pasted[:JEV_PASTED_CHARS]), None
+                        pasted=secret.redact(pasted)[:JEV_PASTED_CHARS]), None  # a secret cut in two is no longer recognised
     except Exception as exc:  # any JEV failure falls back to the local classifier
         return _mock_answers(own, candidates, effort, base=pre_local), secret.redact(f"{type(exc).__name__}: {exc}")[:200]
 
