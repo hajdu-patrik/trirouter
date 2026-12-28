@@ -100,6 +100,8 @@ change, what changed rather than how; dates are ISO 8601.
 - `cli-bridge` never starts an Antigravity CLI found in the current project, and ends the whole
   process tree of the other CLI on a timeout or Ctrl+C.
 - Output cut short by a reader (`| head`) or holding a character outside the console's code page ends without a traceback.
+- `route` cut short by a reader stays silent with an unbuffered output (`PYTHONUNBUFFERED`) too.
+- The tests and the routing evaluation give the same result inside a cloud session as anywhere else.
 - `sync` finds the git hooks of a linked worktree and ignores an inherited `GIT_DIR`.
 - The project page is rebuilt when any commit of a push changed it, and an edited stylesheet reaches returning visitors.
 - Security hardening across skill linking, remote-access scripts, quarantine restore, MCP skill reads and provider

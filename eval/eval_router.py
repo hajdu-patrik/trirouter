@@ -10,9 +10,9 @@ from collections import Counter
 from pathlib import Path
 from statistics import fmean
 
-# Hermetic: the defaults, the built-in classifier, an empty state folder and no skill catalog, so a developer's
-# ~/.trirouter (JEV key, models.local.json, trained model, skills) never changes the numbers.
-for _var in [v for v in os.environ if v.startswith("ROUTER_")]:
+# Hermetic: the defaults, the built-in classifier, an empty state folder and no skill catalog, so neither a
+# developer's ~/.trirouter (JEV key, models.local.json, trained model, skills) nor a cloud session changes the numbers.
+for _var in [v for v in os.environ if v.startswith("ROUTER_") or v == "CLAUDE_CODE_REMOTE"]:
     del os.environ[_var]
 _scratch = tempfile.mkdtemp(prefix="trirouter-eval-")
 os.environ.update(ROUTER_DISTILLED="0", ROUTER_BACKEND="local", TRIROUTER_HOME=_scratch,

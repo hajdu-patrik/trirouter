@@ -21,8 +21,6 @@ def isolated(hook_state, monkeypatch):
     # the expected decisions below assume this threshold (default 0.6); the subprocess test inherits the env
     monkeypatch.setattr(core, "MIN_CONF", 0.4)
     monkeypatch.setenv("ROUTER_MIN_CONFIDENCE", "0.4")
-    monkeypatch.delenv("ROUTER_MODE", raising=False)
-    monkeypatch.delenv("CLAUDE_CODE_REMOTE", raising=False)
     monkeypatch.setattr(catalog, "load_catalog", lambda: [])
 
 
@@ -182,7 +180,7 @@ def test_route_shim_dry_run_idempotent_and_runnable(tmp_path, monkeypatch):
     integrations.install_shims(again)
     assert again.changes == 0                                         # idempotent
 
-    env = {k: v for k, v in os.environ.items() if k not in ("TYPESAFE_API_KEY", "ROUTER_MODE", "CLAUDE_CODE_REMOTE")}
+    env = {k: v for k, v in os.environ.items() if k != "TYPESAFE_API_KEY"}
     env.update(ROUTER_BACKEND="local", TRIROUTER_HOME=str(tmp_path / "home"), JEV_SKILLS_HUB=str(tmp_path / "skills"))
     run = lambda *args: subprocess.run([sys.executable, str(bin_dir / "route.py"), *args], env=env,  # noqa: E731
                                        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)

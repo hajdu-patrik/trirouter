@@ -434,8 +434,6 @@ def test_ask_cli_prompt_limits_foreign_paths_nulls_and_plain_word(tmp_path, monk
 def test_ask_cli_reports_a_start_that_fails_and_never_hands_the_prompt_to_cmd(tmp_path, monkeypatch, capsys):
     ask = _load_ask_cli()
     monkeypatch.setenv("TRIROUTER_HOME", str(tmp_path))
-    for name in ("ROUTER_MODE", "CLAUDE_CODE_REMOTE"):
-        monkeypatch.delenv(name, raising=False)
     (tmp_path / "tmp").mkdir()
     started = []
 

@@ -529,13 +529,13 @@ def run_route(argv):
             return usage_error(cliparse.UsageError("route: empty prompt (give it as arguments or on stdin)",
                                                    f"Run `{prog} help route` for the usage."), prog)
         result = route_decision(prompt, flags.get("--provider", "claude"))
-        if "--json" in flags:
-            print(json.dumps(result))  # ASCII-escaped, safe for any console code page
-        elif result["text"]:
-            print(result["text"])
     except Exception as exc:  # noqa: BLE001 - stable exit code; never print details (could hold secrets)
         print(type(exc).__name__, file=sys.stderr)
         return 1
+    if "--json" in flags:
+        print(json.dumps(result))  # ASCII-escaped, safe for any console code page
+    elif result["text"]:
+        print(result["text"])
     return 0
 
 

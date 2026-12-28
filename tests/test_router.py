@@ -21,8 +21,6 @@ CATALOG = [
 def fixed_catalog(hook_state, monkeypatch):
     monkeypatch.setattr(skill_index, "load_catalog", lambda: CATALOG)
     monkeypatch.setattr(skill_index, "SOURCES", [(Path("C:/x"), False, skill_index.PROVIDERS, None)])  # the catalog's root
-    monkeypatch.delenv("ROUTER_MODE", raising=False)
-    monkeypatch.delenv("CLAUDE_CODE_REMOTE", raising=False)
 
 
 @pytest.mark.parametrize("text,expected", [

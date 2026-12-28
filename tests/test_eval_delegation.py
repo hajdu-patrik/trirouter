@@ -1,5 +1,8 @@
 """The eval's delegation metric and pass/fail gates, on synthetic decisions (no routing, no network)."""
 import importlib.util
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location("eval_router", Path(__file__).resolve().parents[1] / "eval" / "eval_router.py")
@@ -60,3 +63,10 @@ def test_skill_set_runs_against_the_fixture_catalog_and_restores_the_real_one(mo
     monkeypatch.setattr(ev.core.catalog, "CATALOG", sentinel)
     assert ev.evaluate_skills(ev.ROOT / "eval" / "skill_prompts.csv")
     assert ev.core.catalog.CATALOG == sentinel
+
+
+def test_the_numbers_are_the_same_in_a_cloud_session():
+    """A cloud session routes everything inline: the evaluation would then measure no delegation at all."""
+    done = subprocess.run([sys.executable, ev.__file__, str(Path(ev.__file__).with_name("en_prompts.csv"))], capture_output=True, text=True, encoding="utf-8",
+                          env={**os.environ, "CLAUDE_CODE_REMOTE": "true", "PYTHONIOENCODING": "utf-8"}, timeout=60)
+    assert "Delegation rate:" in done.stdout and "Delegation rate:      0%" not in done.stdout, done.stdout + done.stderr

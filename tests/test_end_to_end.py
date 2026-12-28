@@ -126,9 +126,10 @@ def test_the_mcp_server_routes_over_stdio_like_the_cli(env, decisions):
         check(text[text.index("[router]"):], prompt, decisions[prompt])
 
 
-def test_a_reader_that_closes_the_pipe_early_gets_no_traceback(env):
+@pytest.mark.parametrize("unbuffered", ["", "1"])
+def test_a_reader_that_closes_the_pipe_early_gets_no_traceback(env, unbuffered):
     for args in (("help", "setup"), ("route", "fix the bug")):
-        process = start(env, "trirouter", *args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        process = start({**env, "PYTHONUNBUFFERED": unbuffered}, "trirouter", *args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         process.stdout.close()
         assert (process.stderr.read(), process.wait(60)) == (b"", 1)
         process.stderr.close()
