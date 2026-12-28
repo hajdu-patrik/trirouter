@@ -36,7 +36,7 @@ def main():
     for provider, cfg in targets.items():
         if provider.startswith("_"):
             continue
-        home = provider.split("-")[0]
+        home = "claude" if provider == "vendor" else provider.split("-")[0]  # its worker is a Claude Code agent
         for tier, spec in cfg.get("tiers", {}).items():
             if not isinstance(spec, dict) or not spec.get("model"):
                 continue

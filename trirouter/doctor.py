@@ -1,14 +1,16 @@
 """Read-only health report (`trirouter doctor`)."""
 import datetime
 import json
+import os
 import re
 from pathlib import Path
 
-from . import catalog, core, integrations, platforms as P, remote, secret, skillscan
+from . import catalog, core, integrations, platforms as P, remote, secret, skillscan, vendors
 
 HOME = P.HOME
 STATE = P.STATE
 CLAUDE_EVENTS = integrations.HOOK_EVENTS["claude"]
+NOT_INSTALLED = "not installed (optional)"
 
 
 def line(ok, label, detail=""):
@@ -16,9 +18,11 @@ def line(ok, label, detail=""):
 
 
 def tool_line(provider, ok, label, detail=""):
-    """line(), except for a tool `providers disable` switched off on purpose."""
+    """line(), except for a tool `providers disable` switched off on purpose, or one that is not installed."""
     if provider in core.disconnected():
         line(True, label, f"switched off - {P.command_hint('providers enable ' + provider)} connects it again")
+    elif not ok and not P.find_exe(P.PROVIDERS[provider]["exe"]):
+        line(True, label, NOT_INSTALLED)
     else:
         line(ok, label, detail)
 
@@ -52,7 +56,8 @@ def interpreters(claude_settings, codex_toml):
     if hook:
         m = re.match(r'\s*"([^"]+)"|\s*\'([^\']+)\'|\s*(\S+)', hook)
         found.append(("Claude hook", next(g for g in m.groups() if g)))
-    for label, cfg in (("Antigravity MCP", jload(P.PATHS["agy_mcp"])), ("Claude desktop MCP", jload(P.claude_desktop_config()))):
+    for label, cfg in (("Antigravity MCP", jload(P.PATHS["agy_mcp"])), ("Kimi MCP", jload(P.PATHS["kimi_mcp"])),
+                       ("Claude desktop MCP", jload(P.claude_desktop_config()))):
         cmd = (mcp_entry(cfg) or {}).get("command")
         if cmd:
             found.append((label, cmd))
@@ -79,7 +84,7 @@ def report_tools():
     print("== Tools (Antigravity is asked for its model list to check its login: this can take a minute)")
     for info in P.detect().values():
         li = {True: "logged in", False: "NOT logged in", None: ""}[info["logged_in"]]
-        line(info["installed"], info["label"], f"{info['version'] or 'not installed'}  {li}".strip())
+        line(True, info["label"], f"{info['version'] or ''}  {li}".strip() if info["installed"] else NOT_INSTALLED)
         version = _version_tuple(info["version"]) if info["provider"] == "claude" and info["installed"] else None
         if version and version < CLAUDE_MIN_VERSION:
             line(False, "Claude Code version", f"below {'.'.join(map(str, CLAUDE_MIN_VERSION))}: `haiku` still means "
@@ -97,8 +102,20 @@ def report_hooks():
     tool_line("codex", has_hook(cx, "UserPromptSubmit") and has_hook(cx, "Stop"), "Codex UserPromptSubmit + Stop",
               "(trust once: codex -> /hooks)")
     tool_line("antigravity", "PreInvocation" in agy and "Stop" in agy, "Antigravity PreInvocation + Stop")
+    kimi = {event for event, _command in integrations.kimi_router_hooks(P.PATHS["kimi_config"])}
+    tool_line("kimi", kimi >= set(integrations.KIMI_EVENTS), "Kimi Code prompt/stop hooks")
     report_transport()
+    report_vendor(cs)
     return cs
+
+
+def report_vendor(claude_settings):
+    """Claude Code pointed at another vendor's model: who it is, and what keeps the router's effort from working."""
+    own = (claude_settings or {}).get("env")
+    env = {**os.environ, **{k: v for k, v in (own if isinstance(own, dict) else {}).items() if isinstance(v, str)}}
+    if found := vendors.detect(env):
+        advice = vendors.advice(env)
+        line(not advice, "Claude Code model vendor", "; ".join(advice) or core.vendor_spec(found)["label"])
 
 
 def report_transport():
@@ -128,6 +145,7 @@ def report_mcp():
     cfg_toml = P.PATHS["codex_config"].read_text(encoding="utf-8", errors="replace") if P.PATHS["codex_config"].exists() else ""
     tool_line("codex", f"[mcp_servers.{integrations.MCP_NAME}]" in cfg_toml, "Codex")
     tool_line("antigravity", bool(mcp_entry(jload(P.PATHS["agy_mcp"]))), "Antigravity")
+    tool_line("kimi", bool(mcp_entry(jload(P.PATHS["kimi_mcp"]))), "Kimi Code")
     return cfg_toml
 def count_in(folder, test):
     return sum(1 for p in folder.iterdir() if test(p)) if folder.is_dir() else 0

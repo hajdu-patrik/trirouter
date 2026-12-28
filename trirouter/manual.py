@@ -9,6 +9,9 @@ WIDTH = 78
 DOC_PROG = "trirouter"
 # the Claude families a default model may name (models.json claude.allowed_families), for --main / --subagent-model
 FAMILIES = tuple(P.read_json(P.PKG / "config" / "models.json", {}).get("claude", {}).get("allowed_families") or ())
+# whose worker names `route` can answer with: a tool, or a vendor whose model runs inside one of them
+ROUTE_PROVIDERS = (*P.PROVIDER_NAMES, "claude-chat",
+                   *(k for k in P.read_json(P.PKG / "config" / "vendors.json", {}) if k[0] != "_" and k not in P.PROVIDER_NAMES))
 
 
 class Flag(NamedTuple):
@@ -83,7 +86,7 @@ _add(key="setup", summary="Detect the AI tools, connect hooks and MCP, link and 
      synopsis=("{prog} setup [-y] [-n] [--providers=LIST] [--only=STEP,...] [--skip=STEP,...] [--jev-token-stdin] "
                "[--remote[=NAME]] [options]",),
      description=(
-         "Interactive setup: detect Claude Code, Codex and Antigravity; take an optional JEV / TypeSafe token or "
+         "Interactive setup: detect Claude Code, Codex, Antigravity and Kimi Code; take an optional JEV / TypeSafe token or "
          "OpenRouter key (without one the built-in local classifier decides); connect hooks and the MCP server; "
          "install the `trirouter` command and its tab completion; move every tool's skills into ~/.skills, scan them "
          "with SkillSpector when it is installed and link them into every tool; generate the worker agents; optionally "
@@ -97,7 +100,7 @@ _add(key="setup", summary="Detect the AI tools, connect hooks and MCP, link and 
          "version is re-saved protected and removed from old backups of config.json."),
      flags=(YES, DRY,
             Flag("--providers", value="LIST", default="every installed, logged-in tool", items=P.PROVIDER_NAMES,
-                 doc="Comma-separated tools to connect: claude, codex, antigravity."),
+                 doc="Comma-separated tools to connect: claude, codex, antigravity, kimi."),
             Flag("--only", value="STEP,...", default="every step", items=STEPS,
                  doc="Run only these steps (comma-separated): " + ", ".join(STEPS) + "."),
             Flag("--skip", value="STEP,...", default="none", items=STEPS,
@@ -122,7 +125,7 @@ _add(key="setup", summary="Detect the AI tools, connect hooks and MCP, link and 
                  "and no --yes.",
      see_also=("providers", "models", "skills", "remote", "doctor", "uninstall"))
 
-_add(key="providers", summary="Show, switch off or switch on the router in Claude Code, Codex or Antigravity",
+_add(key="providers", summary="Show, switch off or switch on the router in Claude Code, Codex, Antigravity or Kimi Code",
      synopsis=("{prog} providers [status]", "{prog} providers disable NAME... [-n]", "{prog} providers enable NAME... [-n]"),
      description=(
          "setup connects every installed, logged-in tool. `providers disable` takes single tools off (their hooks, "
@@ -146,7 +149,7 @@ _add(key="providers disable", summary="Switch the router off in the named tools"
      description="Removes the named tools' router hooks, MCP entries and remote service; the `trirouter` command, the "
                  "skills and the other tools stay. Remembered in config.json (disconnected) until `providers enable` "
                  "or `setup --providers=...` names the tool again.",
-     flags=(DRY,), positional="NAME... claude, codex or antigravity", positional_choices=P.PROVIDER_NAMES,
+     flags=(DRY,), positional="NAME... claude, codex, antigravity or kimi", positional_choices=P.PROVIDER_NAMES,
      changes="Changes files; preview with --dry-run",
      examples=(("{prog} providers disable codex antigravity", "keep only Claude Code connected"),
                ("{prog} providers disable codex -n", "preview")),
@@ -158,7 +161,7 @@ _add(key="providers enable", summary="Switch the router on in the named tools",
      description="Connects the named tools' hooks and MCP entries, links the skills, generates their worker agents and, "
                  "when remote access is set up, starts their remote service; the tools leave the switched-off list. "
                  "A tool that is not installed is skipped with the command that installs it.",
-     flags=(DRY,), positional="NAME... claude, codex or antigravity", positional_choices=P.PROVIDER_NAMES,
+     flags=(DRY,), positional="NAME... claude, codex, antigravity or kimi", positional_choices=P.PROVIDER_NAMES,
      changes="Changes files; preview with --dry-run",
      examples=(("{prog} providers enable codex", "connect Codex again"),
                ("{prog} providers enable claude codex antigravity -n", "preview all three")),
@@ -205,8 +208,8 @@ _add(key="skills", summary="Scan and re-link skills, regenerate worker agents, r
                "[--quarantine-days=N] [--catalog-only=PATTERN,...]",),
      description=(
          "Scans every third-party skill in ~/.skills with SkillSpector (when installed), links the skills into Claude "
-         "Code and Codex, registers the folder with Antigravity, regenerates the worker agents and rebuilds the skill "
-         "catalog; expired quarantine entries are purged.\n\n"
+         "Code and Codex (Kimi Code reads the Codex folder), registers the folder with Antigravity, regenerates the "
+         "worker agents and rebuilds the skill catalog; expired quarantine entries are purged.\n\n"
          "After all scans the skills rated DO_NOT_INSTALL are listed once and you choose which go to quarantine "
          "([a]ll / [n]one / [s]elect, default none); a skill you keep is remembered for its content. With --yes or "
          "without a terminal nothing is quarantined, only a warning is printed."),
@@ -329,7 +332,7 @@ _add(key="daemon", summary="The local hook daemon: Claude Code hooks without a P
          "sends its hooks as HTTP requests to a token-protected trirouter server on 127.0.0.1 (config.json daemon.port, "
          "default 47621) that keeps the router and the JEV connection loaded: tens of milliseconds per hook. "
          "SessionStart stays a command hook and starts the daemon; if the daemon is down, Claude Code goes on without "
-         "router context. Codex and Antigravity keep command hooks. Subcommands: status (default), enable, disable, "
+         "router context. The other tools keep command hooks. Subcommands: status (default), enable, disable, "
          "start, stop."),
      flags=(), changes="Changes nothing by itself; see the subcommands",
      examples=(("{prog} daemon", "is it enabled and running?"), ("{prog} daemon enable", "switch Claude's hooks to it"),
@@ -401,12 +404,13 @@ _add(key="route", summary="The routing decision for one prompt or sub-task",
      synopsis=("{prog} route [--provider=NAME] [--json] [--] TEXT...",),
      description="Runs the same pipeline as the hooks for one prompt, with no side effects (no queue state, no log). "
                  "With no TEXT the prompt is read from stdin. Without --json it prints the [router] instruction; "
-                 "with --json one object: provider, model, effort, agent, tier, task, difficulty, extra_agents, destructive, "
+                 "with --json one object: provider, model, effort, thinking, agent, tier, task, difficulty, extra_agents, destructive, "
                  "skill, verify, lang, backend, text, note (for Claude, model is always concrete). #norouter / #privat "
                  "prompts are not routed. `route` must be the first argument; everything after `--` is prompt text.",
      flags=(Flag("--provider", value="NAME", default="claude",
-                 choices=("claude", "codex", "antigravity", "claude-chat"), choices_hint="claude, codex, antigravity or claude-chat",
-                 doc="Whose worker names and models to answer with."),
+                 choices=ROUTE_PROVIDERS, choices_hint=", ".join(ROUTE_PROVIDERS[:-1]) + f" or {ROUTE_PROVIDERS[-1]}",
+                 doc="Whose worker names and models to answer with; the names after claude-chat are vendors whose model "
+                     "runs inside one of the tools: they get an effort and an agent count, no model."),
             Flag("--json", doc="Print one JSON object instead of the instruction text.")),
      positional="TEXT... the prompt (free-form; quote it or use --)",
      changes="Changes nothing",
@@ -419,7 +423,7 @@ _add(key="route", summary="The routing decision for one prompt or sub-task",
 
 _add(key="uninstall", summary="Remove hooks, MCP entries, remote access and the trirouter command",
      synopsis=("{prog} uninstall [-n]",),
-     description="Removes the router's hooks and MCP entries from Claude Code, Codex and Antigravity, the remote-access "
+     description="Removes the router's hooks and MCP entries from Claude Code, Codex, Antigravity and Kimi Code, the remote-access "
                  "services, the `trirouter` launcher with its PATH entry and the tab completion in your shell "
                  "profiles. Your skills stay in ~/.skills (and linked). To switch off single tools use "
                  "`{prog} providers disable NAME`.",
@@ -438,7 +442,7 @@ _add(key="help", summary="Show the manual of a command",
                ("{prog} help quarantine purge", "a subcommand")),
      see_also=("doctor",))
 
-TAGLINE = "one prompt router for Claude Code, Codex and Antigravity"
+TAGLINE = "one router for Claude Code, Codex, Antigravity and Kimi Code"
 ORDER = ("setup", "providers", "models", "skills", "quarantine", "remote", "sync", "daemon", "learn", "doctor", "route", "uninstall", "help")
 GROUPS = (("Connect", ("setup", "providers", "remote", "uninstall")),
           ("Route", ("route", "models", "learn")),

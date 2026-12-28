@@ -16,6 +16,7 @@ def machine(tmp_path, monkeypatch):
         monkeypatch.setitem(P.PATHS, key, path)
     monkeypatch.setattr(P, "claude_desktop_config", lambda: tmp_path / "desktop.json")
     monkeypatch.setattr(doctor, "report_transport", lambda: None)
+    monkeypatch.setattr(P, "find_exe", lambda exe: f"/bin/{exe}")
     return paths
 
 

@@ -9,7 +9,7 @@ import time
 
 from . import catalog as skills, core, platforms as P, store
 
-ALL = P.PROVIDER_NAMES
+ALL = ("claude", "codex", "antigravity")  # Kimi Code runs whatever its config.toml names: no list to check
 LABELS = {"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity"}
 EXE = {p: P.PROVIDERS[p]["exe"] for p in ALL}
 LEVELS = ("minimal", "low", "medium", "high", "xhigh", "max", "ultra")
@@ -545,9 +545,10 @@ def named_models():
         if not isinstance(cfg, dict) or core.base_provider(provider) != provider:
             continue
         add(provider, cfg.get("machine_default_model"), f"{provider} default")
+        home = "claude" if provider == core.VENDOR else provider  # its worker is one of Claude Code's agents
         for tier, spec in (cfg.get("tiers") or {}).items():
             if isinstance(spec, dict):
-                add(core.tier_provider(tier, provider), spec.get("model"), f"{provider} {tier}")
+                add(core.tier_provider(tier, home), spec.get("model"), f"{provider} {tier}")
         for tool, text in (cfg.get("verify") or {}).items():
             add(tool, core.verify_pinned_model(tool, str(text))[0], f"{provider} verify {tool}")
     return named

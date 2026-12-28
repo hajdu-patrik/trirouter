@@ -1,6 +1,6 @@
 # trirouter
 
-> trirouter is a free, open-source (MIT) prompt router for Claude Code, OpenAI Codex and Google Antigravity. It runs before every prompt, through each tool's hooks or an MCP tool, and decides for that one request which model and reasoning effort to use, how many extra agents may run in parallel, which skill fits, whether the request is irreversible and which language to answer in. It needs Python 3.10 or newer, uses only the standard library and runs on Windows, macOS and Linux.
+> trirouter is a free, open-source (MIT) prompt router for Claude Code, OpenAI Codex, Google Antigravity and Kimi Code. It runs before every prompt, through each tool's hooks or an MCP tool, and decides for that one request which model and reasoning effort to use, how many extra agents may run in parallel, which skill fits, whether the request is irreversible and which language to answer in. It needs Python 3.10 or newer, uses only the standard library and runs on Windows, macOS and Linux.
 
 Key facts:
 
@@ -8,6 +8,8 @@ Key facts:
 - In Claude Code, trirouter uses the UserPromptSubmit, Stop, StopFailure, SessionStart, SessionEnd, SubagentStart, PostModelSwitch, PreToolUse and PostToolUse hooks. Claude Code on the web uses a project hook.
 - In OpenAI Codex (CLI and the ChatGPT app), trirouter uses the UserPromptSubmit and Stop hooks. Codex runs a new hook only after you trust it with `/hooks`.
 - In Google Antigravity (CLI and desktop app), trirouter uses the PreInvocation and Stop hooks.
+- In Kimi Code CLI, trirouter uses the UserPromptSubmit, Stop, StopFailure, Interrupt and SessionEnd hooks. Its subagents inherit the session's model and effort, so it has no worker agents.
+- When Kimi, DeepSeek, GLM or a local model (Ollama, LM Studio) answers inside Claude Code or Codex, trirouter names no model. It sets an effort level that model knows (thinking on or off for a local one) and limits the extra agents: none for a local model, at most 2 for GLM.
 - Claude desktop Chat and Cowork have no hooks; they call the trirouter MCP tool `route_prompt` when the user's personal preferences ask them to.
 - Scripts and other agents get the same decision from `trirouter route --json "<text>"`.
 - Hooks cannot switch the running model, so trirouter generates one worker agent per model and effort pair (Claude `<model>-worker-<effort>`, Codex roles `<model>-<effort>`, Antigravity `gemini-flash-worker` and `gemini-pro-worker`) and the session delegates to the right one. In Antigravity the model choice stays advisory, because its agents pin a tier, not an effort.
@@ -20,21 +22,22 @@ Key facts:
 - Irreversible requests (deleting, force-pushing, wiping) make the model list the exact actions and wait for an explicit yes.
 - The answer follows the language of the prompt; pasted text never decides the language or the task.
 - A prompt sent while earlier work is still running is told to finish or protect that work, never stop or overwrite it.
-- All three tools share one skill folder, `~/.skills`. Third-party skills are scanned with SkillSpector when it is installed, and the user chooses which flagged skills go to quarantine.
-- Overrides at the start or end of a prompt: `#haiku`, `#sonnet`, `#opus`, `#fable`, `#codex`, `#antigravity` in Claude Code; `#fast`, `#main`, `#deep` in Codex and Antigravity.
+- All tools share one skill folder, `~/.skills`. Third-party skills are scanned with SkillSpector when it is installed, and the user chooses which flagged skills go to quarantine.
+- Overrides at the start or end of a prompt: `#haiku`, `#sonnet`, `#opus`, `#fable`, `#codex`, `#antigravity` in Claude Code; `#fast`, `#main`, `#deep` in Codex, Antigravity and Kimi Code.
 - `#norouter` or `#privat` anywhere in a prompt skips routing, and nothing is sent to TypeSafe.
 - Without a key, no prompt leaves the computer. With a key, the prompt is sent to TypeSafe or OpenRouter for the decision, with secrets redacted.
 - Keys are encrypted with DPAPI on Windows and stored in a mode 0600 `config.json` on macOS and Linux.
 - `trirouter providers disable codex` switches the router off in one tool; `trirouter daemon enable` serves the Claude Code hooks from one resident process.
 - Install: `git clone https://github.com/hajdu-patrik/trirouter.git`, `cd trirouter`, `python install.py --dry-run` to preview, `python install.py` to set up, then `trirouter doctor` in a new terminal. Setup keeps a `.bak` of every config file it changes.
 - Remove: `trirouter uninstall` removes the hooks, MCP entries, remote access and the `trirouter` command; skills stay in `~/.skills`.
-- trirouter is not affiliated with Anthropic, OpenAI or Google.
+- trirouter is not affiliated with Anthropic, OpenAI, Google, Moonshot AI, DeepSeek or Z.ai.
 
 ## Docs
 
 - [Project page](https://trirouter.vercel.app/): overview, examples, install guide
 - [README](https://github.com/hajdu-patrik/trirouter/blob/main/README.md): how it works, configuration, limitations
 - [Command line](https://trirouter.vercel.app/cli.md): every command, flag and example
+- [Other vendors' models](https://trirouter.vercel.app/other-models.md): Kimi Code, and Kimi, DeepSeek, GLM or a local model in Claude Code and Codex
 - [Remote access](https://trirouter.vercel.app/remote-access.md): control your computer from a phone
 - [Speech to text](https://trirouter.vercel.app/speech-to-text.md): offline dictation
 

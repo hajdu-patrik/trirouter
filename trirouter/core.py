@@ -513,6 +513,19 @@ def base_provider(provider):
     return provider.split("-")[0]
 
 
+def vendor_specs():
+    """config/vendors.json without its comment: {name: spec}."""
+    return {k: v for k, v in load_json("vendors.json", {}).items() if not k.startswith("_")}
+
+
+def vendor_spec(vendor):
+    """The spec of a session's vendor ({"name", "workers"} from vendors.py, or just a name), None for a tool that
+    runs its own models. Kimi Code is a tool and its vendor in one."""
+    found = {"name": vendor, "workers": False} if isinstance(vendor, str) else vendor or {}
+    spec = vendor_specs().get(found.get("name"))
+    return {**spec, **found} if spec else None
+
+
 def for_provider(table, provider, default):
     """The provider's section of a config table (models.json, routes.json, targets.json), else its base provider's."""
     return table.get(provider) or table.get(base_provider(provider)) or default
@@ -1179,6 +1192,45 @@ def extra_agents(ans, level):
     return max(0, min(n, MAX_EXTRA_AGENTS))
 
 
+OPUS_ALIAS = "opus"  # what the worker of a vendor session is pinned to (ANTHROPIC_DEFAULT_OPUS_MODEL maps it)
+VENDOR = "vendor"  # the section of routes.json and targets.json for a session on another vendor's model
+
+
+def routing_tables(provider, vendor):
+    """(routes, targets, effort levels, models) for the tool; with a vendor its own effort levels and no model choice,
+    while the tool's `cli:*` tiers stay reachable by their override tags."""
+    routes, targets = load_json("routes.json", {}), load_json("targets.json", {})
+    own = for_provider(targets, provider, {})
+    if not vendor:
+        return (for_provider(routes, provider, {"default": "main", "table": {}}),
+                own or {"tiers": {"main": "Answer directly in this session."}},
+                effort_levels_for(provider), models_for(provider))
+    shared = targets[VENDOR]
+    merged = {key: {**own.get(key, {}), **shared[key]} for key in ("tiers", "overrides")}
+    return routes[VENDOR], merged, {"levels": vendor["efforts"]}, {}
+
+
+def _vendor_effort(d, levels):
+    """JEV's (or the continued decision's) level, else lowest / middle / highest by difficulty; an override tag names
+    only a tier."""
+    if d.get("effort") and d["backend"] != "local":
+        return clamp_effort(d["effort"], levels)
+    rank = {"fast": 0, "main": 1}.get(d["primary"], 2) if d["task"] == "override" else d["level"]
+    return (levels[0], levels[len(levels) // 2], levels[-1])[rank]
+
+
+def fit_vendor(d, vendor):
+    """Fits a decision to the vendor: the agent cap, an effort it knows, and a worker only where one can run."""
+    d["vendor"] = vendor["name"]
+    if d["primary"] in ("deep", "worker"):
+        d["primary"] = "worker" if vendor["workers"] and OPUS_ALIAS in models_for("claude") and not is_cloud() else "deep"
+    if not d["primary"].startswith("cli:"):  # another tool's models have their own levels
+        d["effort"] = _vendor_effort(d, vendor["efforts"])
+    if vendor["max_extra_agents"] is not None:
+        d["extra_agents"] = min(d.get("extra_agents", 0), vendor["max_extra_agents"])
+    return d
+
+
 def resolve_tier(d, targets, models, provider, session_model=None):
     """(text, effort, model, agent, in_session). A plain-text tier answers in-session, as does a tier on the model the
     session already runs; an unselectable tier model falls back to the closest selectable one."""
@@ -1262,7 +1314,16 @@ def machine_route(targets, models, provider, model, effort, session_model=None):
     return chosen, effort
 
 
-def render(d, destructive_hit, targets, provider="claude", lang_code="hu", models=None, session_model=None):
+def machine_fields(d, vendor):
+    """The header's key=value pairs. A vendor's model goes unnamed (`opus` is only the alias its worker is pinned to);
+    thinking is what the effort means for a model with a plain on/off switch."""
+    if vendor and not d["primary"].startswith("cli:"):
+        d["route_model"], d["thinking"] = None, vendor.get("thinking", {}).get(d["route_effort"])
+        return [("vendor", vendor["name"]), ("effort", d["route_effort"]), ("thinking", d["thinking"])]
+    return [("model", d["route_model"]), ("effort", d["route_effort"])]
+
+
+def render(d, destructive_hit, targets, provider="claude", lang_code="hu", models=None, session_model=None, vendor=None):
     text, effort, model, agent, in_session = resolve_tier(d, targets, models, provider, session_model)
     d["effort"] = effort
     if model and not in_session:  # in-session on the right model: nothing is delegated
@@ -1271,7 +1332,7 @@ def render(d, destructive_hit, targets, provider="claude", lang_code="hu", model
         d["target_agent"] = agent
     route_model, route_effort = machine_route(targets, models, provider, model, effort, session_model)
     d["route_model"], d["route_effort"] = route_model, route_effort
-    machine = "".join(f" {k}={v}" for k, v in (("model", route_model), ("effort", route_effort)) if v)
+    machine = "".join(f" {k}={v}" for k, v in machine_fields(d, vendor) if v)
     parts = [f"[router] backend={d.get('backend', 'override')} task={d['task']} difficulty={d['level']} "
              f"conf={d['task_conf']} lang={lang_code}{machine}.", text]
     if effort and effort not in text and (d.get("target_model") or d.get("target_agent")):
@@ -1398,14 +1459,19 @@ def _route_answers(own, pasted, candidates, effort, models, fast, backend, pre_l
         return _mock_answers(own, candidates, effort, base=pre_local), secret.redact(f"{type(exc).__name__}: {exc}")[:200]
 
 
-def route(prompt, provider, backend=None, session_model=None, previous=None):
+def route(prompt, provider, backend=None, session_model=None, previous=None, vendor=None):
     """-> (decision, rendered_text, destructive_hit, error). session_model: the model the session runs (a tier can then
-    say "stay in-session"); previous: its last decision, re-used when the prompt only continues it."""
-    routes_all, targets_all = load_json("routes.json", {}), load_json("targets.json", {})
-    routes = for_provider(routes_all, provider, {"default": "main", "table": {}})
-    targets = for_provider(targets_all, provider, {"tiers": {"main": "Answer directly in this session."}})
-    effort = effort_levels_for(provider)
-    models = models_for(provider)
+    say "stay in-session"); previous: its last decision, re-used when the prompt only continues it; vendor: whose model
+    answers when it is not the tool's own (vendors.py)."""
+    vendor = vendor_spec(vendor or provider)
+    if vendor and provider not in platforms.PROVIDER_NAMES:  # `route --provider glm`: as inside Claude Code
+        provider = "claude"
+    routes, targets, effort, models = routing_tables(provider, vendor)
+
+    def finish(d, hit, lang_code):
+        if vendor:
+            fit_vendor(d, vendor)
+        return render(d, hit, targets, provider, lang_code, models, None if vendor else session_model, vendor)
     own, pasted = split_pasted(prompt)
     own = clip(own)
     lang_code = language_of(own)
@@ -1417,12 +1483,12 @@ def route(prompt, provider, backend=None, session_model=None, previous=None):
         primary, _ = apply_cloud(forced, "", routes)
         d = {"task": "override", "task_conf": 1.0, "level": 1, "primary": primary, "verify": "", "skill": None,
              "destructive_p": None, "notes": ["manual override"], "backend": "override", "lang": lang_code}
-        return d, render(d, regex_hit, targets, provider, lang_code, models, session_model), regex_hit, None
+        return d, finish(d, regex_hit, lang_code), regex_hit, None
 
     continuation = is_continuation(prompt)
     if previous and continuation:  # re-use it as is: a go-ahead never downgrades the work it approves
         d = continued_decision(previous, continuation_lang(prompt, previous.get("lang") or lang_code))
-        return d, render(d, regex_hit, targets, provider, d["lang"], models, session_model), regex_hit, None
+        return d, finish(d, regex_hit, d["lang"]), regex_hit, None
 
     candidates = catalog.prefilter(own, catalog.load_catalog(), SKILL_CANDIDATES)
     by_name = {s["name"]: s for _, s in candidates}
@@ -1431,7 +1497,7 @@ def route(prompt, provider, backend=None, session_model=None, previous=None):
     inline_reason = ("a follow-up needs this session's context: answer inline" if continuation
                      else "a question about this session: answer inline" if is_meta_question(prompt) else None)
     fast, pre_local, pre_distilled = (("needs-context", None, None) if inline_reason
-                                      else _fast_path(own, pasted, candidates, routes, backend, provider))
+                                      else _fast_path(own, pasted, candidates, routes, backend, VENDOR if vendor else provider))
     if fast in ("short", "needs-context"):
         candidates, by_name = [], {}  # a one-liner or a follow-up needs no skill: keep the injected text minimal
     answers, error = _route_answers(own, pasted, candidates, effort, models, fast, backend, pre_local)
@@ -1443,7 +1509,7 @@ def route(prompt, provider, backend=None, session_model=None, previous=None):
     _record_origin(d, answers, None if inline_reason else fast, lang_code, candidates)
     jev_hit = d["destructive_p"] is not None and d["destructive_p"] >= DESTRUCTIVE_T and not is_drafting(own)
     hit = regex_hit or jev_hit
-    return d, render(d, hit, targets, provider, lang_code, models, session_model), hit, error
+    return d, finish(d, hit, lang_code), hit, error
 
 
 def _record_origin(d, answers, fast, lang_code, candidates):

@@ -66,7 +66,7 @@ def test_a_full_uninstall_forgets_the_disconnected_tools(config, calls, monkeypa
 
 
 def tools(monkeypatch):
-    found = {p: {"provider": p, "label": p, "installed": True, "version": "1", "logged_in": True}
+    found = {p: {"provider": p, "label": p, "installed": p != "kimi", "version": "1", "logged_in": True}
              for p in P.PROVIDER_NAMES}
     monkeypatch.setattr(P, "detect", lambda deep=True: {p: dict(i) for p, i in found.items()})
 
@@ -147,13 +147,16 @@ def test_the_model_check_skips_a_disconnected_tool(config, monkeypatch):
     assert [r["provider"] for r in D.run(apply=False, say=None)["results"]] == ["claude"]
 
 
-def test_doctor_shows_a_disconnected_tool_as_intended(config, capsys):
+def test_doctor_shows_a_disconnected_tool_as_intended(config, monkeypatch, capsys):
+    monkeypatch.setattr(P, "find_exe", lambda exe: None if exe == "kimi" else f"/bin/{exe}")
     config.write_text(json.dumps({"disconnected": ["codex"]}), encoding="utf-8")
     doctor.tool_line("codex", False, "Codex")
     doctor.tool_line("antigravity", False, "Antigravity")
+    doctor.tool_line("kimi", False, "Kimi Code")
     out = capsys.readouterr().out.splitlines()
     assert out[0].startswith("[OK]") and "switched off" in out[0] and "providers enable codex" in out[0]
     assert out[1].startswith("[!!]")
+    assert out[2].startswith("[OK]") and "not installed" in out[2]
 
 
 def test_an_undecided_probe_says_why(monkeypatch):

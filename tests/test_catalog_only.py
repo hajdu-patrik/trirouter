@@ -7,7 +7,7 @@ from trirouter import catalog, core, hub, platforms as P, skillscan, sync
 
 GOOGLE = ("gke-basics", "google-cloud-waf-security", "cloud-run-basics")
 OTHERS = ("pdf", "finding-google-skills")
-ALL_TOOLS = ["claude", "codex", "antigravity"]
+ALL_TOOLS = ["claude", "codex", "antigravity", "kimi"]
 
 
 def make_skill(root, name, description="test"):
@@ -102,6 +102,12 @@ def test_dry_run_changes_nothing(machine, monkeypatch, capsys):
     hub.cmd_link()
     assert "gke-basics" in linked(hub.CLAUDE_SKILLS)
     assert f"[DRY] remove stale/legacy link {hub.CLAUDE_SKILLS / 'gke-basics'}" in capsys.readouterr().out
+
+
+def test_kimi_code_alone_gets_the_links_it_shares_with_codex(machine, monkeypatch):
+    monkeypatch.setattr(hub, "PROVIDERS", ("kimi",))
+    hub.cmd_link()
+    assert "pdf" in linked(hub.CODEX_SKILLS) and linked(hub.CLAUDE_SKILLS) == []
 
 
 def test_catalog_native_in_without_claude_and_codex(machine):

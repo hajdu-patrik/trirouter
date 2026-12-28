@@ -1,4 +1,4 @@
-"""Shared skill hub (~/.skills: a link per skill into Claude and Codex, a skills.json entry for Antigravity) and the
+"""Shared skill hub (~/.skills: a link per skill into Claude, Codex and Kimi Code, a skills.json entry for Antigravity) and the
 generated worker agents. Never deletes a real folder: only links it can prove it owns are replaced."""
 import itertools
 import json
@@ -194,7 +194,7 @@ def _link_hub_skills(blocked=frozenset()):
         names.add(s.name)
         if "claude" in PROVIDERS:
             ensure_link(CLAUDE_SKILLS / s.name, s, "claude")
-        if "codex" in PROVIDERS:
+        if "codex" in PROVIDERS or "kimi" in PROVIDERS:  # Kimi Code reads ~/.agents/skills too
             ensure_link(CODEX_SKILLS / s.name, s, "codex")
     return names
 

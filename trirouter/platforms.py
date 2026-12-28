@@ -43,6 +43,7 @@ def claude_desktop_config():
 CLAUDE_HOME = HOME / ".claude"
 CODEX_HOME = HOME / ".codex"
 AGY_CONFIG = HOME / ".gemini" / "config"
+KIMI_HOME = Path(os.environ.get("KIMI_CODE_HOME") or HOME / ".kimi-code")
 PATHS = {
     "claude_settings": CLAUDE_HOME / "settings.json",
     "claude_skills": CLAUDE_HOME / "skills",
@@ -55,6 +56,8 @@ PATHS = {
     "agy_skills_json": AGY_CONFIG / "skills.json",
     "agy_mcp": AGY_CONFIG / "mcp_config.json",
     "agy_agents": AGY_CONFIG / "agents",
+    "kimi_config": KIMI_HOME / "config.toml",
+    "kimi_mcp": KIMI_HOME / "mcp.json",
 }
 
 
@@ -615,6 +618,9 @@ PROVIDERS = {
     "antigravity": {"label": "Google Antigravity CLI", "exe": "agy",
                     "install": "https://antigravity.google/docs/cli/install/",
                     "login": "agy  (sign in with Google in the browser window that opens)"},
+    "kimi": {"label": "Kimi Code CLI", "exe": "kimi",
+             "install": "npm install -g @moonshot-ai/kimi-code",
+             "login": "kimi login"},
 }
 PROVIDER_NAMES = tuple(PROVIDERS)
 

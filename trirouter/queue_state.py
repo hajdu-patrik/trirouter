@@ -111,6 +111,19 @@ def session_model(state_dir, provider, session_id):
     return (entry or {}).get("model") or None
 
 
+VENDORS = store.Store("session_vendors", ttl=7 * 24 * 3600, limit=200)
+
+
+def remember_vendor(state_dir, provider, session_id, vendor):
+    """Records whose model runs the session (vendors.detect); nothing is written for the usual session without one."""
+    if session_id and (vendor or session_vendor(state_dir, provider, session_id)):
+        VENDORS.put(state_dir, _key(provider, session_id), vendor)
+
+
+def session_vendor(state_dir, provider, session_id):
+    return VENDORS.get(state_dir, _key(provider, session_id)) if session_id else None
+
+
 PROMPTS = store.Store("agent_budget", ttl=12 * 3600, limit=300)
 
 

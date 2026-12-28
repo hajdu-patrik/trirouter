@@ -5,7 +5,7 @@ the real home, `~/.trirouter`, `~/.claude`, a real CLI or the network.
 
 - From a checkout that a live hook runs, point `TRIROUTER_HOME` (and `USERPROFILE` / `HOME`) at a scratch folder first.
 - `conftest.py` isolates every test: shim, state, log, agent and skill-hub folders, the PATH and registry fakes, no
-  detached spawn, no `ROUTER_*` variables. A test that exercises one of those patches it itself (a later `monkeypatch` wins).
+  detached spawn, no `ROUTER_*` or `ANTHROPIC_*` variables. A test that exercises one of those patches it itself (a later `monkeypatch` wins).
 - Fakes over mocks of internals: JEV is a function or a local echo server, a CLI is a `platforms.run` fake, a terminal
   is a fake backend. Shared fixtures go into `conftest.py`, plain helpers into a module such as `skillscan_helpers.py`;
   never import a fixture from another test module.

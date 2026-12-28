@@ -517,12 +517,15 @@ def _remote_codex(workdir):
     return ("codex", code == 0, done if code == 0 else out[:200])
 
 
+TOOLS = ("claude", "antigravity", "codex")  # Kimi Code has no remote service
+
+
 def setup(name, providers, apply=True, workdir=None, start_session=None):
     """[(tool, ok, message)]. `workdir` must be a folder Claude Code trusts. start_session None: the saved choice."""
     name = _one_line(name).replace("\x00", "").strip()
     workdir = workdir or P.HOME
     if not apply:
-        return [(p, True, f"would set up remote access as \"{name}\"") for p in providers]
+        return [(p, True, f"would set up remote access as \"{name}\"") for p in providers if p in TOOLS]
     save_name(name, workdir, start_session)
     report = []
     if "claude" in providers:

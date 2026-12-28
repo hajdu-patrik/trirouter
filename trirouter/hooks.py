@@ -1,5 +1,5 @@
-"""The "before prompt" hook for Claude Code, Codex and Antigravity (`python -m trirouter.hooks <provider> <event>`,
-always exit 0); the daemon calls handle(). Antigravity sends no prompt: it is read from the transcript."""
+"""The "before prompt" hook of every tool (`python -m trirouter.hooks <provider> <event>`, always exit 0); the daemon
+calls handle(). Antigravity sends no prompt: it is read from the transcript."""
 import functools
 import hashlib
 import json
@@ -8,7 +8,7 @@ import re
 import sys
 import time
 
-from . import __version__, core, platforms as P, queue_state, store
+from . import __version__, core, platforms as P, queue_state, store, vendors
 from .secret import redact
 
 LOG_FILE = core.STATE_DIR / "logs" / "routing.jsonl"
@@ -22,7 +22,7 @@ NESTED_ENV = "TRIROUTER_NESTED"  # set by cli-bridge: the CLI it runs is already
 # user requests.
 SYSTEM_PREFIXES = ("<task-notification", "<system-reminder", "[system notification", "<command-", "<local-command",
                    "caveat: the messages below", "<agent-message")
-STOP_EVENTS = ("Stop", "StopFailure", "SessionEnd")
+STOP_EVENTS = ("Stop", "StopFailure", "SessionEnd", "Interrupt")  # Interrupt: Kimi Code, the user cancelled the turn
 PURGE_EVERY_S = 6 * 3600  # SessionStart: at most one quarantine purge per 6 hours
 
 
@@ -120,6 +120,8 @@ def extract_prompt(raw, provider):
         prompt, key = _antigravity_prompt(payload)
         return prompt, payload, key
     prompt = payload.get("prompt")
+    if isinstance(prompt, list):  # Kimi Code: content parts, text and images
+        prompt = "\n".join(text for part in prompt if isinstance(part, dict) and (text := _text(part.get("text"))))
     return (prompt.strip() if isinstance(prompt, str) else None), payload, None
 
 
@@ -209,6 +211,7 @@ def session_start_output(provider, raw):
     start_model_discovery()
     if provider == "claude":
         record_session_model(payload, "model")
+        record_vendor(payload)
     note = model_note()
     _purge_quarantine()
     out = json.loads(render(note, "SessionStart", provider)) if note else {}
@@ -270,14 +273,16 @@ def route_and_log(prompt, provider, payload, cwd, queue):
              "sha": _short_hash(prompt), "session": _short_hash(session_id), "prompt_id": payload.get("prompt_id"),
              "prompt": redact(prompt) if os.environ.get("ROUTER_LOG_PROMPTS") == "1" else redact(prompt)[:200]}
     try:
+        vendor = session_vendor(provider, payload)
         # Codex reports the session's model, Claude's is recorded per session: a tier on that model stays in-session
         session_model = _text(payload.get("model")) if provider == "codex" else None
-        if provider == "claude":
+        if provider == "claude" and not vendor:
             session_model = claude_session_model(payload)
             if session_model:
                 entry["session_model"] = session_model
         previous = queue_state.recall(core.STATE_DIR, provider, session_id)
-        d, text, hit, error = core.route(prompt, provider, session_model=session_model, previous=previous)
+        d, text, hit, error = core.route(prompt, provider, session_model=session_model, previous=previous,
+                                         vendor=vendor)
         if error:
             entry["error"] = error
         if not core.is_meta_question(prompt):  # "which model are you?" in between: a later "go ahead" means the work before
@@ -324,6 +329,22 @@ def record_session_model(payload, key):
     A switch to something that names no family forgets the record, so the fallbacks apply."""
     if key in payload:
         queue_state.remember_model(core.STATE_DIR, "claude", _session_id(payload), core.claude_family(payload[key]))
+
+
+@guarded(None)
+def record_vendor(payload):
+    """SessionStart always runs as a command, so it alone sees the session's environment (the daemon's is another's)."""
+    model = _text(payload.get("model"))  # `claude --model glm-5.3` leaves no trace in the environment
+    env = {**os.environ, "ANTHROPIC_MODEL": model} if model else os.environ
+    queue_state.remember_vendor(core.STATE_DIR, "claude", _session_id(payload), vendors.detect(env))
+
+
+@guarded(None)
+def session_vendor(provider, payload):
+    """The vendor whose model answers this session, or None for the tool's own models."""
+    if provider == "codex":
+        return vendors.from_codex_model(_text(payload.get("model")))
+    return queue_state.session_vendor(core.STATE_DIR, provider, _session_id(payload)) if provider == "claude" else None
 
 
 @guarded(None)
@@ -571,7 +592,7 @@ def main(argv=None):
     cloud_only = "--cloud-only" in args
     args = [a for a in args if a != "--cloud-only"]
     if len(args) != 2:
-        print("Usage: python -m trirouter.hooks <claude|codex|antigravity> <hook_event_name> [--cloud-only]", file=sys.stderr)
+        print("Usage: python -m trirouter.hooks <claude|codex|antigravity|kimi> <hook_event_name> [--cloud-only]", file=sys.stderr)
     elif not cloud_only or core.is_cloud():  # locally the global hook already runs
         provider, hook_event_name = args
         if out := handle(provider, hook_event_name, sys.stdin.buffer.read()):

@@ -45,7 +45,7 @@ def test_value_flags_end_in_equals_and_values_follow_the_hint():
     auto = next(f for f in manual.COMMANDS["models"].flags if f.long == "--auto")
     assert C.values_of(auto) == ["on", "off"]
     provider = next(f for f in manual.COMMANDS["route"].flags if f.long == "--provider")
-    assert C.values_of(provider) == ["claude", "codex", "antigravity", "claude-chat"]
+    assert C.values_of(provider) == ["claude", "codex", "antigravity", "kimi", "claude-chat", "deepseek", "glm", "local", "other"]
     providers = next(f for f in manual.COMMANDS["setup"].flags if f.long == "--providers")
     assert C.values_of(providers) == list(P.PROVIDER_NAMES)
 
@@ -61,7 +61,7 @@ def test_short_doc_keeps_parentheses_and_abbreviations_and_cuts_at_a_word():
 def test_fish_conditions_look_only_at_the_non_flag_words():
     text = C.fish_script()
     assert "__fish_seen_subcommand_from" not in text
-    assert r"-n '__trirouter_key \'setup\'' -l providers -x -a '(__trirouter_list claude codex antigravity)'" in text
+    assert r"-n '__trirouter_key \'setup\'' -l providers -x -a '(__trirouter_list claude codex antigravity kimi)'" in text
     assert "-l workdir -r -F" in text and "-a '(__trirouter_quarantined)'" in text
     assert r"-n '__trirouter_args \'help quarantine\'' -a restore" in text
     assert not re.search(r"-l remote -r", text)

@@ -1,4 +1,4 @@
-"""Installs or removes the hooks and MCP server for Claude Code, Codex and Antigravity, and the `trirouter` launcher.
+"""Installs or removes the hooks and MCP server for Claude Code, Codex, Antigravity and Kimi Code, and the `trirouter` launcher.
 Every entry calls a shim in ~/.trirouter/bin, so moving the repository only means re-running setup."""
 import json
 import ntpath
@@ -123,7 +123,7 @@ def hook_cmd(provider, event):
 
 
 # An http hook is ours when it posts to the local daemon's /hook/<provider>/ path (any port: daemon.port may change).
-ROUTER_URL_RE = re.compile(r"^http://(?:127\.0\.0\.1|localhost)(?::\d+)?/hook/(?:claude|codex|antigravity)/", re.I)
+ROUTER_URL_RE = re.compile(r"^http://(?:127\.0\.0\.1|localhost)(?::\d+)?/hook/(?:claude|codex|antigravity|kimi)/", re.I)
 
 
 def is_router_url(url):
@@ -138,7 +138,7 @@ def is_router_hook(hook):
 
 
 # http transport (config.json hooks.transport): all events of an http provider except SessionStart, which starts the
-# daemon. Codex and Antigravity have no http hooks.
+# daemon. The other tools have no http hooks.
 HTTP_PROVIDERS = ("claude",)
 COMMAND_ONLY_EVENTS = frozenset({"SessionStart"})
 HTTP_HOOK_TIMEOUT_S = 10
@@ -171,7 +171,9 @@ def http_hook_tokens(cfg):
 
 
 def has_router_hooks(path):
-    """The config file holds at least one router hook (command or http), in Claude / Codex or Antigravity form."""
+    """The config file holds at least one router hook (command or http), in any tool's form."""
+    if Path(path).suffix == ".toml":
+        return bool(kimi_router_hooks(path))
     try:
         cfg = load(path)
     except BadConfig:
@@ -378,6 +380,54 @@ def antigravity_hooks(path, w, uninstall=False):
     w.write_json(path, cfg, "antigravity hooks")
 
 
+KIMI_EVENTS = ("UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "SessionEnd")
+_TOML_TABLE_RE = re.compile(r"(?m)^(?=[ \t]*[\[#])")  # at a comment too: one above the next table is not ours
+_KIMI_HOOK_RE = re.compile(r"[ \t]*\[\[[ \t]*hooks[ \t]*\]\]")
+_KIMI_VALUE_RE = re.compile(r"""(?m)^[ \t]*(event|command)[ \t]*=[ \t]*("(?:[^"\\\n]|\\.)*"|'[^'\n]*')""")
+
+
+def _read_toml(path):
+    try:
+        return Path(path).read_text(encoding="utf-8-sig") if Path(path).exists() else ""
+    except (OSError, UnicodeDecodeError) as exc:
+        raise BadConfig(f"{path} is not readable as UTF-8 ({type(exc).__name__}) - fix it, then re-run") from exc
+
+
+def _kimi_hook(table):
+    """(event, command) when this piece of config.toml is a router hook, else None. Kimi Code rewrites the file without
+    its comments, so a hook of ours is known by its command, not by a marker."""
+    if not _KIMI_HOOK_RE.match(table):
+        return None
+    try:
+        found = {k: v[1:-1] if v[0] == "'" else json.loads(v) for k, v in _KIMI_VALUE_RE.findall(table)}
+    except ValueError:  # an escape only TOML knows: not written by us
+        return None
+    return (found.get("event"), found["command"]) if is_router_cmd(found.get("command")) else None
+
+
+def kimi_router_hooks(path):
+    """The router's (event, command) pairs in Kimi Code's config.toml."""
+    try:
+        return [hook for table in _TOML_TABLE_RE.split(_read_toml(path)) if (hook := _kimi_hook(table))]
+    except BadConfig:
+        return []
+
+
+def kimi_hooks(path, w, uninstall=False):
+    """The [[hooks]] tables of Kimi Code's config.toml; its other tables and comments are kept as they are."""
+    text = _read_toml(path)
+    if re.search(r"(?m)^[ \t]*hooks[ \t]*=", text):  # an inline array: TOML forbids adding [[hooks]] next to it
+        raise BadConfig(f"{path} sets `hooks = [...]` - write them as [[hooks]] tables, then re-run")
+    wanted = [] if uninstall else [(e, hook_cmd("kimi", e)) for e in KIMI_EVENTS]
+    tables = _TOML_TABLE_RE.split(text)
+    if [hook for t in tables if (hook := _kimi_hook(t))] == wanted:
+        w.up_to_date("kimi hooks")
+        return
+    kept = "".join(t for t in tables if not _kimi_hook(t)).rstrip("\n")
+    block = [f"[[hooks]]\nevent = {json.dumps(e)}\ncommand = {json.dumps(c)}\ntimeout = 10\n" for e, c in wanted]
+    w.write(path, "\n".join(([kept + "\n"] if kept else []) + block), "kimi hooks")
+
+
 def json_mcp(path, label, w, uninstall=False):
     cfg = load(path)
     servers = cfg["mcpServers"] = cfg.get("mcpServers") or {}
@@ -390,10 +440,7 @@ def json_mcp(path, label, w, uninstall=False):
 
 
 def codex_mcp(path, w, uninstall=False):
-    try:
-        text = Path(path).read_text(encoding="utf-8-sig") if Path(path).exists() else ""
-    except (OSError, UnicodeDecodeError) as exc:
-        raise BadConfig(f"{path} is not readable as UTF-8 ({type(exc).__name__}) - fix it, then re-run") from exc
+    text = _read_toml(path)
     # The section ends at the next table or comment line (our agents block starts with one); the first one found is
     # replaced in place, any further one is dropped.
     pat = re.compile(r"\[mcp_servers\." + re.escape(MCP_NAME) + r"\]\n(?:\n|[^\[#\n].*(?:\n|\Z))*")
@@ -426,7 +473,7 @@ def install_shims(w):
 
 
 HOOK_FILES = {"claude": lambda: P.PATHS["claude_settings"], "codex": lambda: P.PATHS["codex_hooks"],
-              "antigravity": lambda: P.PATHS["agy_hooks"]}
+              "antigravity": lambda: P.PATHS["agy_hooks"], "kimi": lambda: P.PATHS["kimi_config"]}
 
 
 def install(providers=ALL, apply=False, uninstall=False, launcher=True, claude_models=None, quiet=False,
@@ -445,10 +492,12 @@ def install(providers=ALL, apply=False, uninstall=False, launcher=True, claude_m
             claude_models = (None, None)
     hook_steps = {"claude": lambda: claude_codex_hooks(HOOK_FILES["claude"](), "claude", w, uninstall, claude_models),
                   "codex": lambda: claude_codex_hooks(HOOK_FILES["codex"](), "codex", w, uninstall),
-                  "antigravity": lambda: antigravity_hooks(HOOK_FILES["antigravity"](), w, uninstall)}
+                  "antigravity": lambda: antigravity_hooks(HOOK_FILES["antigravity"](), w, uninstall),
+                  "kimi": lambda: kimi_hooks(HOOK_FILES["kimi"](), w, uninstall)}
     mcp_steps = {"claude": lambda: claude_desktop_mcp(w, uninstall),
                  "codex": lambda: codex_mcp(P.PATHS["codex_config"], w, uninstall),
-                 "antigravity": lambda: json_mcp(P.PATHS["agy_mcp"], "antigravity MCP", w, uninstall)}
+                 "antigravity": lambda: json_mcp(P.PATHS["agy_mcp"], "antigravity MCP", w, uninstall),
+                 "kimi": lambda: json_mcp(P.PATHS["kimi_mcp"], "kimi MCP", w, uninstall)}
     steps = [step for p in ALL if p in providers
              for step in ((hook_steps[p],) if hooks else ()) + ((mcp_steps[p],) if mcp else ())]
     for step in steps:

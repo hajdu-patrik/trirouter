@@ -10,7 +10,7 @@
 * [Conventions](#conventions)
 * [Common tasks](#common-tasks)
 * [setup](#setup) -- Detect the AI tools, connect hooks and MCP, link and scan skills
-* [providers](#providers) -- Show, switch off or switch on the router in Claude Code, Codex or Antigravity
+* [providers](#providers) -- Show, switch off or switch on the router in Claude Code, Codex, Antigravity or Kimi Code
   * [providers status](#providers-status)
   * [providers disable](#providers-disable)
   * [providers enable](#providers-enable)
@@ -85,7 +85,7 @@ Detect the AI tools, connect hooks and MCP, link and scan skills.
 trirouter setup [-y] [-n] [--providers=LIST] [--only=STEP,...] [--skip=STEP,...] [--jev-token-stdin] [--remote[=NAME]] [options]
 ```
 
-Interactive setup: detect Claude Code, Codex and Antigravity; take an optional JEV / TypeSafe token or OpenRouter key (without one the built-in local classifier decides); connect hooks and the MCP server; install the `trirouter` command and its tab completion; move every tool's skills into ~/.skills, scan them with SkillSpector when it is installed and link them into every tool; generate the worker agents; optionally set up remote access. Every change is reported, a changed config file keeps a .bak, re-running is safe and reports only what changed; `python install.py` with no arguments does the same. Without a terminal it needs --yes or --jev-token-stdin, so a stray run changes nothing.
+Interactive setup: detect Claude Code, Codex, Antigravity and Kimi Code; take an optional JEV / TypeSafe token or OpenRouter key (without one the built-in local classifier decides); connect hooks and the MCP server; install the `trirouter` command and its tab completion; move every tool's skills into ~/.skills, scan them with SkillSpector when it is installed and link them into every tool; generate the worker agents; optionally set up remote access. Every change is reported, a changed config file keeps a .bak, re-running is safe and reports only what changed; `python install.py` with no arguments does the same. Without a terminal it needs --yes or --jev-token-stdin, so a stray run changes nothing.
 
 Every step can be chosen: --only runs just the named steps, --skip leaves the named ones out. The steps: jev (ask for / store the JEV key); hooks (the router hooks of each tool); mcp (the trirouter MCP server entries); launcher (the `trirouter` command and its PATH entry); completion (tab completion in the shell profiles); migrate (move other tools' skills into ~/.skills); skills (scan and link the hub skills, purge the quarantine, rebuild the catalog); agents (generate the worker agents); remote (offer / set up remote access); dictation (offer the Handy dictation app (Windows)). A single tool is switched off and on with `trirouter providers disable|enable NAME`.
 
@@ -95,7 +95,7 @@ The JEV key is stored protected (Windows DPAPI; owner-only file elsewhere); a pl
 | --- | --- | --- | --- | --- |
 | `-y`, `--yes` | - | off | no | Never prompt: every question gets its default answer (skills are moved into the hub, nothing is quarantined or deleted). |
 | `-n`, `--dry-run` | - | off | no | Show what would change and change nothing, config.json included. |
-| `--providers` | `LIST` | every installed, logged-in tool | no | Comma-separated tools to connect: claude, codex, antigravity. |
+| `--providers` | `LIST` | every installed, logged-in tool | no | Comma-separated tools to connect: claude, codex, antigravity, kimi. |
 | `--only` | `STEP,...` | every step | no | Run only these steps (comma-separated): jev, hooks, mcp, launcher, completion, migrate, skills, agents, remote, dictation. |
 | `--skip` | `STEP,...` | none | no | Leave these steps out (comma-separated); applied after --only. |
 | `--jev-token-stdin` | - | off | yes (typesafe_api_key or openrouter_api_key) | Read a TypeSafe token or an OpenRouter key (sk-or-...) from the first line of standard input. TYPESAFE_API_KEY / JEV_OPENROUTER_API_KEY win over the saved key. |
@@ -125,7 +125,7 @@ trirouter setup --yes --remote="My PC"    # also set up remote access
 
 ## providers
 
-Show, switch off or switch on the router in Claude Code, Codex or Antigravity.
+Show, switch off or switch on the router in Claude Code, Codex, Antigravity or Kimi Code.
 
 ```
 trirouter providers [status]
@@ -173,7 +173,7 @@ trirouter providers disable NAME... [-n]
 
 Removes the named tools' router hooks, MCP entries and remote service; the `trirouter` command, the skills and the other tools stay. Remembered in config.json (disconnected) until `providers enable` or `setup --providers=...` names the tool again.
 
-Arguments: NAME... claude, codex or antigravity.
+Arguments: NAME... claude, codex, antigravity or kimi.
 
 | Flag | Value | Default | Remembered | Description |
 | --- | --- | --- | --- | --- |
@@ -200,7 +200,7 @@ trirouter providers enable NAME... [-n]
 
 Connects the named tools' hooks and MCP entries, links the skills, generates their worker agents and, when remote access is set up, starts their remote service; the tools leave the switched-off list. A tool that is not installed is skipped with the command that installs it.
 
-Arguments: NAME... claude, codex or antigravity.
+Arguments: NAME... claude, codex, antigravity or kimi.
 
 | Flag | Value | Default | Remembered | Description |
 | --- | --- | --- | --- | --- |
@@ -264,7 +264,7 @@ Scan and re-link skills, regenerate worker agents, rebuild the catalog.
 trirouter skills [-a] [-y] [--allow-skill=NAME,...] [--scan-llm=on|off] [--accept-flagged] [--quarantine-days=N] [--catalog-only=PATTERN,...]
 ```
 
-Scans every third-party skill in ~/.skills with SkillSpector (when installed), links the skills into Claude Code and Codex, registers the folder with Antigravity, regenerates the worker agents and rebuilds the skill catalog; expired quarantine entries are purged.
+Scans every third-party skill in ~/.skills with SkillSpector (when installed), links the skills into Claude Code and Codex (Kimi Code reads the Codex folder), registers the folder with Antigravity, regenerates the worker agents and rebuilds the skill catalog; expired quarantine entries are purged.
 
 After all scans the skills rated DO_NOT_INSTALL are listed once and you choose which go to quarantine ([a]ll / [n]one / [s]elect, default none); a skill you keep is remembered for its content. With --yes or without a terminal nothing is quarantined, only a warning is printed.
 
@@ -467,7 +467,7 @@ trirouter daemon enable|disable [-n]
 trirouter daemon start|stop
 ```
 
-By default every Claude Code hook starts a Python process (0.3-0.5 s on Windows). With the daemon, Claude Code sends its hooks as HTTP requests to a token-protected trirouter server on 127.0.0.1 (config.json daemon.port, default 47621) that keeps the router and the JEV connection loaded: tens of milliseconds per hook. SessionStart stays a command hook and starts the daemon; if the daemon is down, Claude Code goes on without router context. Codex and Antigravity keep command hooks. Subcommands: status (default), enable, disable, start, stop.
+By default every Claude Code hook starts a Python process (0.3-0.5 s on Windows). With the daemon, Claude Code sends its hooks as HTTP requests to a token-protected trirouter server on 127.0.0.1 (config.json daemon.port, default 47621) that keeps the router and the JEV connection loaded: tens of milliseconds per hook. SessionStart stays a command hook and starts the daemon; if the daemon is down, Claude Code goes on without router context. The other tools keep command hooks. Subcommands: status (default), enable, disable, start, stop.
 
 **Changes:** Changes nothing by itself; see the subcommands.
 
@@ -633,13 +633,13 @@ The routing decision for one prompt or sub-task.
 trirouter route [--provider=NAME] [--json] [--] TEXT...
 ```
 
-Runs the same pipeline as the hooks for one prompt, with no side effects (no queue state, no log). With no TEXT the prompt is read from stdin. Without --json it prints the [router] instruction; with --json one object: provider, model, effort, agent, tier, task, difficulty, extra_agents, destructive, skill, verify, lang, backend, text, note (for Claude, model is always concrete). #norouter / #privat prompts are not routed. `route` must be the first argument; everything after `--` is prompt text.
+Runs the same pipeline as the hooks for one prompt, with no side effects (no queue state, no log). With no TEXT the prompt is read from stdin. Without --json it prints the [router] instruction; with --json one object: provider, model, effort, thinking, agent, tier, task, difficulty, extra_agents, destructive, skill, verify, lang, backend, text, note (for Claude, model is always concrete). #norouter / #privat prompts are not routed. `route` must be the first argument; everything after `--` is prompt text.
 
 Arguments: TEXT... the prompt (free-form; quote it or use --).
 
 | Flag | Value | Default | Remembered | Description |
 | --- | --- | --- | --- | --- |
-| `--provider` | `NAME` | claude | no | Whose worker names and models to answer with. |
+| `--provider` | `NAME` | claude | no | Whose worker names and models to answer with; the names after claude-chat are vendors whose model runs inside one of the tools: they get an effort and an agent count, no model. |
 | `--json` | - | off | no | Print one JSON object instead of the instruction text. |
 
 **Changes:** Changes nothing.
@@ -663,7 +663,7 @@ Remove hooks, MCP entries, remote access and the trirouter command.
 trirouter uninstall [-n]
 ```
 
-Removes the router's hooks and MCP entries from Claude Code, Codex and Antigravity, the remote-access services, the `trirouter` launcher with its PATH entry and the tab completion in your shell profiles. Your skills stay in ~/.skills (and linked). To switch off single tools use `trirouter providers disable NAME`.
+Removes the router's hooks and MCP entries from Claude Code, Codex, Antigravity and Kimi Code, the remote-access services, the `trirouter` launcher with its PATH entry and the tab completion in your shell profiles. Your skills stay in ~/.skills (and linked). To switch off single tools use `trirouter providers disable NAME`.
 
 | Flag | Value | Default | Remembered | Description |
 | --- | --- | --- | --- | --- |

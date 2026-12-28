@@ -238,5 +238,37 @@
       "#codex": "cli:codex",
       "#antigravity": "cli:antigravity"
     }
+  },
+  "vendor": {
+    "_comment": "A session on another vendor's model (vendors.json). `worker` replaces `deep` where Claude Code can start a worker agent on that model; opus is the alias ANTHROPIC_DEFAULT_OPUS_MODEL maps to it.",
+    "tiers": {
+      "main": "Answer directly in this session; do not spawn a subagent.",
+      "fast": "Simple request: answer directly and briefly in this session.",
+      "deep": {
+        "efforts": [
+          "high",
+          "max"
+        ],
+        "text": "Hard request: stay in this session, reasoning effort {effort}; plan first, work step by step, then verify."
+      },
+      "worker": {
+        "model": "opus",
+        "efforts": [
+          "high",
+          "max"
+        ],
+        "agent": "{model}-worker-{effort}",
+        "text": "Delegate the work to the `{agent}` subagent (this session's own vendor, effort {effort})."
+      }
+    },
+    "overrides": {
+      "#fast": "fast",
+      "#main": "main",
+      "#deep": "deep",
+      "#haiku": "fast",
+      "#sonnet": "main",
+      "#opus": "deep",
+      "#fable": "deep"
+    }
   }
 }

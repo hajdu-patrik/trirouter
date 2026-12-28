@@ -1,6 +1,7 @@
 """Repository root on sys.path, and inherited settings dropped before trirouter reads them at import: the user's
-ROUTER_* (the tests run with the defaults, as in CI), the mark of a cloud session (it routes everything inline) and git's GIT_DIR, which a commit hook in a linked worktree gets
-and which would turn every `git -C <temporary repo>` of a test into a change of the real repository."""
+ROUTER_* (the tests run with the defaults, as in CI), the mark of a cloud session (it routes everything inline), another vendor behind Claude Code, and git's GIT_DIR, which
+a commit hook in a linked worktree gets and which would turn every `git -C <temporary repo>` of a test into a change of
+the real repository."""
 import os
 import sys
 from pathlib import Path
@@ -9,7 +10,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-for _name in [n for n in os.environ if n.startswith(("ROUTER_", "GIT_")) or n == "CLAUDE_CODE_REMOTE"]:
+for _name in [n for n in os.environ if n.startswith(("ROUTER_", "GIT_", "ANTHROPIC_"))
+              or n in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_EFFORT_LEVEL", "KIMI_CODE_HOME")]:
     del os.environ[_name]
 
 
@@ -40,6 +42,8 @@ def isolated_machine(tmp_path_factory, monkeypatch):
     from trirouter import platforms
     monkeypatch.setattr(platforms, "spawn_detached", lambda *a, **k: False)
     monkeypatch.setitem(platforms.PATHS, "claude_agents", base / "claude-agents")  # the guard reads agent files
+    for name in ("kimi_config", "kimi_mcp"):
+        monkeypatch.setitem(platforms.PATHS, name, base / name)
     from trirouter import cli
     for name in ("FLAGS", "POSITIONAL", "YES", "DRY", "STEPS"):  # cli.main() sets these globals: never across tests
         if hasattr(cli, name):

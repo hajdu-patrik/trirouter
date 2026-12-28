@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>trirouter: prompt router for Claude Code, Codex, Antigravity</title>
-  <meta name="description" content="Free, open-source prompt router for Claude Code, OpenAI Codex and Google Antigravity. It picks the model, effort, parallel agents and skill for every prompt.">
+  <meta name="description" content="Free, open-source prompt router for Claude Code, OpenAI Codex, Antigravity and Kimi Code. It picks the model, effort, parallel agents and skill for every prompt.">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <link rel="canonical" href="https://trirouter.vercel.app/">
   <link rel="alternate" type="text/plain" title="llms.txt" href="https://trirouter.vercel.app/llms.txt">
@@ -46,8 +46,8 @@
         "@id": "https://trirouter.vercel.app/#app",
         "name": "trirouter",
         "alternateName": "trirouter prompt router",
-        "description": "trirouter is a free, open-source prompt router for Claude Code, OpenAI Codex and Google Antigravity. It runs before every prompt through each tool's hooks or an MCP tool and decides the model, the reasoning effort, how many extra agents may run in parallel, which skill fits, whether the request is irreversible and which language to answer in. It also protects work that is still running.",
-        "keywords": "prompt router, model routing, Claude Code, OpenAI Codex, Google Antigravity, hooks, MCP, agent skills",
+        "description": "trirouter is a free, open-source prompt router for Claude Code, OpenAI Codex, Google Antigravity and Kimi Code. It runs before every prompt through each tool's hooks or an MCP tool and decides the model, the reasoning effort, how many extra agents may run in parallel, which skill fits, whether the request is irreversible and which language to answer in. It also protects work that is still running.",
+        "keywords": "prompt router, model routing, Claude Code, OpenAI Codex, Google Antigravity, Kimi Code, DeepSeek, GLM, Ollama, hooks, MCP, agent skills",
         "applicationCategory": "DeveloperApplication",
         "applicationSubCategory": "AI coding assistant tooling",
         "operatingSystem": "Windows, macOS, Linux",
@@ -61,13 +61,13 @@
         "installUrl": "https://trirouter.vercel.app/#install",
         "codeRepository": "https://github.com/hajdu-patrik/trirouter",
         "programmingLanguage": "Python",
-        "softwareRequirements": "Python 3.10 or newer (standard library only) and at least one of Claude Code, OpenAI Codex CLI or Google Antigravity CLI",
+        "softwareRequirements": "Python 3.10 or newer (standard library only) and at least one of Claude Code, OpenAI Codex CLI, Google Antigravity CLI or Kimi Code CLI",
         "image": "https://trirouter.vercel.app/assets/og.png",
         "screenshot": "https://trirouter.vercel.app/assets/step-4.webp",
         "featureList": [
           "Picks the model and reasoning effort for every prompt and delegates to a matching worker agent, so the choice is enforced",
           "Sets a strict budget of extra parallel agents per prompt (0 by default, at most 4)",
-          "One shared skill folder (~/.skills) for Claude Code, Codex and Antigravity, with up to one skill suggested per prompt",
+          "One shared skill folder (~/.skills) for Claude Code, Codex, Antigravity and Kimi Code, with up to one skill suggested per prompt",
           "Flags irreversible requests so the model lists the actions and waits for an explicit yes",
           "Answers in the language of the prompt; pasted text never decides the language or the task",
           "Protects running work: a new prompt is told to finish or protect earlier work, never stop or overwrite it",
@@ -83,7 +83,7 @@
         "step": [
           {"@type": "HowToStep", "name": "Get trirouter", "text": "git clone https://github.com/hajdu-patrik/trirouter.git and cd trirouter."},
           {"@type": "HowToStep", "name": "Preview the changes", "text": "python install.py --dry-run lists every change without making one."},
-          {"@type": "HowToStep", "name": "Run the setup", "text": "python install.py detects Claude Code, Codex and Antigravity, connects the hooks and the MCP server and installs the trirouter command."},
+          {"@type": "HowToStep", "name": "Run the setup", "text": "python install.py detects Claude Code, Codex, Antigravity and Kimi Code, connects the hooks and the MCP server and installs the trirouter command."},
           {"@type": "HowToStep", "name": "Check it", "text": "Open a new terminal and run trirouter doctor for a health report."}
         ]
       },
@@ -99,6 +99,8 @@
            "acceptedAnswer": {"@type": "Answer", "text": "No tool lets a hook switch the running model, so trirouter generates one worker agent per model and effort pair and tells the session to delegate to the right one. That enforces the choice in Claude Code and Codex. In Antigravity it stays advisory, because its agents pin a tier, not an effort."}},
           {"@type": "Question", "name": "Can I override a routing decision?",
            "acceptedAnswer": {"@type": "Answer", "text": "Yes. Start or end a prompt with #haiku, #sonnet, #opus, #fable, #codex or #antigravity in Claude Code, or with #fast, #main or #deep in Codex and Antigravity. To switch the router off in one tool, run trirouter providers disable codex."}},
+          {"@type": "Question", "name": "Does trirouter work with Kimi, DeepSeek, GLM or a local model?",
+           "acceptedAnswer": {"@type": "Answer", "text": "Yes. Kimi Code CLI is a supported tool, and trirouter recognises Kimi, DeepSeek, GLM or a local model (Ollama, LM Studio) behind Claude Code or Codex. There it sets the effort level, or thinking on or off, and the number of agents for that model instead of choosing a Claude or GPT model."}},
           {"@type": "Question", "name": "Does trirouter slow my prompts down?",
            "acceptedAnswer": {"@type": "Answer", "text": "The local decision takes a moment. A JEV call gives up after 1.2 seconds by default, and then the local classifier decides. trirouter daemon enable serves the Claude Code hooks from one resident process, so no Python start is needed per prompt."}},
           {"@type": "Question", "name": "How do I remove trirouter?",
@@ -108,7 +110,7 @@
     ]
   }
   </script>
-  <link rel="stylesheet" href="assets/site.css?v=2240cd2f">
+  <link rel="stylesheet" href="assets/site.css?v=6827e909">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -129,8 +131,8 @@
   <div class="wrap hero">
     <div>
       <h1>Every prompt gets the right model.</h1>
-      <p class="lead">trirouter is a free, open-source prompt router for Claude Code, OpenAI Codex and Google
-        Antigravity. Before each prompt it picks the model, the reasoning effort, how many extra agents may run in
+      <p class="lead">trirouter is a free, open-source prompt router for Claude Code, OpenAI Codex, Google
+        Antigravity and Kimi Code. Before each prompt it picks the model, the reasoning effort, how many extra agents may run in
         parallel and which skill fits. It also makes the model ask before anything irreversible.</p>
       <div class="ctas">
         <a class="btn primary" href="#install">Install trirouter</a>
@@ -157,7 +159,9 @@
       <li><b>Claude Code</b><small>CLI, desktop, Remote Control, web</small></li>
       <li><b>OpenAI Codex</b><small>CLI and the ChatGPT app</small></li>
       <li><b>Google Antigravity</b><small>CLI and desktop app</small></li>
+      <li><b>Kimi Code</b><small>CLI</small></li>
       <li><b>Claude desktop</b><small>Chat and Cowork, through MCP</small></li>
+      <li><b>DeepSeek, GLM, local models</b><small>Inside Claude Code or Codex</small></li>
     </ul></div>
   </div>
 
@@ -214,11 +218,11 @@
 
   <section id="features" class="wrap">
     <h2>What trirouter does</h2>
-    <p class="intro">One install, three tools, one set of rules.</p>
+    <p class="intro">One install, every tool, one set of rules.</p>
     <dl class="rows">
       <div><dt>Model and effort per prompt</dt><dd>Claude is named by generic family aliases only (haiku, sonnet, opus, fable), and a daily check picks up new and retired models.</dd></div>
       <div><dt>A budget for parallel agents</dt><dd>None by default. One extra agent for two independent, substantial parts, and up to four for a large from-scratch build that also needs custom tooling.</dd></div>
-      <div><dt>One skill folder for all tools</dt><dd>Skills live in <code>~/.skills</code> and reach Claude Code, Codex and Antigravity. The router names the one that fits.</dd></div>
+      <div><dt>One skill folder for all tools</dt><dd>Skills live in <code>~/.skills</code> and reach Claude Code, Codex, Antigravity and Kimi Code. The router names the one that fits.</dd></div>
       <div><dt>Asks before irreversible steps</dt><dd>Deleting, force-pushing or wiping is flagged. The model must list the exact actions and wait for an explicit yes.</dd></div>
       <div><dt>Protects running work</dt><dd>A prompt sent while earlier work still runs is told to finish or protect it, never stop or overwrite it.</dd></div>
       <div><dt>Answers in your language</dt><dd>The reply follows the language of the prompt; pasted text decides neither the language nor the task.</dd></div>
@@ -231,11 +235,11 @@
 
   <section id="install" class="wrap">
     <h2>Install trirouter</h2>
-    <p class="intro">A few minutes. It needs Python and at least one of the three tools.</p>
+    <p class="intro">A few minutes. It needs Python and at least one of the tools.</p>
     <dl class="needs">
       <div class="surface"><dt>System</dt><dd>Windows, macOS or Linux</dd></div>
       <div class="surface"><dt>Python</dt><dd>3.10 or newer, nothing else to install</dd></div>
-      <div class="surface"><dt>Tools</dt><dd>Claude Code, Codex CLI or Antigravity CLI</dd></div>
+      <div class="surface"><dt>Tools</dt><dd>Claude Code, Codex CLI, Antigravity CLI or Kimi Code CLI</dd></div>
       <div class="surface"><dt>Key</dt><dd>Optional: JEV (TypeSafe) or OpenRouter</dd></div>
     </dl>
 
@@ -300,13 +304,14 @@ python3 install.py</code></pre></div></div></li>
     <details><summary>Does it send my prompts anywhere?</summary><p>Without a key, nothing leaves your computer. With a key, the prompt goes to TypeSafe or OpenRouter for the decision, with secrets redacted. Put <code>#norouter</code> or <code>#privat</code> in a prompt to skip routing for it, and nothing is sent.</p></details>
     <details><summary>Can a hook really change the model?</summary><p>No tool lets a hook switch the running model, so trirouter generates one worker agent per model and effort pair and tells the session to delegate to the right one. That enforces the choice in Claude Code and Codex. In Antigravity it stays advisory, because its agents pin a tier, not an effort.</p></details>
     <details><summary>Can I override a decision?</summary><p>Yes. Start or end a prompt with <code>#haiku</code>, <code>#sonnet</code>, <code>#opus</code>, <code>#fable</code>, <code>#codex</code> or <code>#antigravity</code> in Claude Code, or with <code>#fast</code>, <code>#main</code> or <code>#deep</code> in Codex and Antigravity. To switch the router off in one tool, run <code>trirouter providers disable codex</code>.</p></details>
+    <details><summary>Does it work with Kimi, DeepSeek, GLM or a local model?</summary><p>Yes. Kimi Code CLI is a supported tool, and trirouter recognises Kimi, DeepSeek, GLM or a local model (Ollama, LM Studio) behind Claude Code or Codex. There it sets the effort level, or thinking on or off, and the number of agents for that model instead of choosing a Claude or GPT model. The <a href="https://github.com/hajdu-patrik/trirouter/blob/main/docs/other-models.md">setup guide</a> has the settings for each vendor.</p></details>
     <details><summary>Does it slow my prompts down?</summary><p>The local decision takes a moment. A JEV call gives up after 1.2 seconds by default, and then the local classifier decides. <code>trirouter daemon enable</code> serves the Claude Code hooks from one resident process, so no Python start is needed per prompt.</p></details>
     <details><summary>How do I remove it?</summary><p>Run <code>trirouter uninstall</code>. It removes the hooks, the MCP entries, remote access and the <code>trirouter</code> command. Your skills stay in <code>~/.skills</code>. Something wrong? Run <code>trirouter doctor</code> and open an issue on <a href="https://github.com/hajdu-patrik/trirouter/issues">GitHub</a>.</p></details>
   </section>
 
   <div class="end">
     <h2>Route your next prompt</h2>
-    <p>Install it once, and every prompt in Claude Code, Codex and Antigravity gets the right model.</p>
+    <p>Install it once, and every prompt in Claude Code, Codex, Antigravity and Kimi Code gets the right model.</p>
     <div class="ctas"><a class="btn primary" href="#install">Install trirouter</a>
       <a class="btn ghost" href="https://github.com/hajdu-patrik/trirouter">View on GitHub</a></div>
   </div>
@@ -314,7 +319,7 @@ python3 install.py</code></pre></div></div></li>
 
 <footer>
   <div class="wrap">
-    <span>MIT licensed. Not affiliated with Anthropic, OpenAI or Google. No cookies, no tracking.</span>
+    <span>MIT licensed. Not affiliated with Anthropic, OpenAI, Google, Moonshot AI, DeepSeek or Z.ai. No cookies, no tracking.</span>
     <a href="https://github.com/hajdu-patrik/trirouter/blob/main/CHANGELOG.md">Changelog</a>
     <a href="https://github.com/hajdu-patrik/trirouter/blob/main/docs/cli.md">Commands</a>
     <a href="llms.txt">llms.txt</a>

@@ -1,6 +1,6 @@
 # Working in this repository
 
-trirouter: a prompt router for Claude Code, OpenAI Codex and Google Antigravity (see README.md). Everything in the
+trirouter: a prompt router for Claude Code, OpenAI Codex, Google Antigravity and Kimi Code (see README.md). Everything in the
 repository is English and generic: no personal data, machine names, account details or absolute user paths. Per-user
 state belongs in `~/.trirouter/`, never in the repo. Module notes and traps: `trirouter/CLAUDE.md`; tests: `tests/CLAUDE.md`.
 

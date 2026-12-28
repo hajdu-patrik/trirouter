@@ -5,13 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "trirouter"
 version = "3.2.0"
-description = "One prompt router for Claude Code, OpenAI Codex and Google Antigravity: model, effort, parallel agents, skills, safety and queue protection per prompt."
+description = "One prompt router for Claude Code, OpenAI Codex, Google Antigravity and Kimi Code: model, effort, parallel agents, skills, safety and queue protection per prompt."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE.md"]
 requires-python = ">=3.10"
 dependencies = []
-keywords = ["claude-code", "codex-cli", "antigravity", "llm-router", "prompt-router", "ai-agent", "cli"]
+keywords = ["claude-code", "codex-cli", "antigravity", "kimi-code", "deepseek", "glm", "ollama", "llm-router", "prompt-router", "ai-agent", "cli"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",

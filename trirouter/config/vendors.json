@@ -1,0 +1,39 @@
+{
+  "_comment": "Models of other vendors behind a tool: how a session is recognised (hosts: ANTHROPIC_BASE_URL, models: a regex on the model id) and what the router may advise there. efforts: the levels the vendor tells apart; thinking: what a level means for a model that only has a switch; max_extra_agents: null keeps the router's own cap.",
+  "kimi": {
+    "label": "Kimi",
+    "hosts": ["kimi.com", "kimi.ai", "moonshot.ai", "moonshot.cn"],
+    "models": "kimi|moonshot|k\\d",
+    "efforts": ["low", "high", "max"],
+    "max_extra_agents": null
+  },
+  "deepseek": {
+    "label": "DeepSeek",
+    "hosts": ["deepseek.com"],
+    "models": "deepseek",
+    "efforts": ["low", "high", "max"],
+    "max_extra_agents": null
+  },
+  "glm": {
+    "label": "GLM",
+    "hosts": ["z.ai", "bigmodel.cn"],
+    "models": "glm",
+    "efforts": ["low", "high", "max"],
+    "max_extra_agents": 2
+  },
+  "local": {
+    "label": "a local model",
+    "hosts": [],
+    "models": "",
+    "efforts": ["low", "high"],
+    "thinking": {"low": "off", "high": "on"},
+    "max_extra_agents": 0
+  },
+  "other": {
+    "label": "another vendor's model",
+    "hosts": [],
+    "models": "",
+    "efforts": ["low", "high"],
+    "max_extra_agents": 1
+  }
+}

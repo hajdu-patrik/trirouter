@@ -484,8 +484,8 @@ def run_skills():
         say(f"\nPreview only. Re-run with --apply to write the changes: {P.command_hint('skills --apply')}")
 
 
-ROUTE_KEYS = ("provider", "model", "effort", "agent", "tier", "task", "difficulty", "extra_agents", "destructive",
-              "skill", "verify", "lang", "backend", "text", "note")
+ROUTE_KEYS = ("provider", "model", "effort", "thinking", "agent", "tier", "task", "difficulty", "extra_agents",
+              "destructive", "skill", "verify", "lang", "backend", "text", "note")
 
 
 def read_stdin():
@@ -505,7 +505,8 @@ def route_decision(prompt, provider):
         out.update(destructive=core.is_destructive(prompt), lang=core.lang.detect(prompt), note=core.PRIVATE_NOTE)
         return out
     d, text, hit, error = core.route(prompt, provider)
-    out.update(model=d.get("route_model"), effort=d.get("route_effort") or d.get("effort"), agent=d.get("target_agent"), tier=d["primary"],
+    out.update(model=d.get("route_model"), effort=d.get("route_effort") or d.get("effort"),
+               thinking=d.get("thinking"), agent=d.get("target_agent"), tier=d["primary"],
                task=d["task"], difficulty=d["level"], extra_agents=d.get("extra_agents", 0), destructive=bool(hit),
                skill=d.get("skill"), verify=d.get("verify") or None, lang=d["lang"], backend=d.get("backend"), text=text)
     if error:  # only the exception type: its message could carry request details
@@ -631,7 +632,7 @@ def run_remote():
         return 1 if report(lines) else 0
     found = P.detect(deep=False)
     cfg = load_config()
-    providers = [p for p, i in found.items() if i["installed"] and p not in core.disconnected(cfg)]
+    providers = [p for p, i in found.items() if i["installed"] and p in remote.TOOLS and p not in core.disconnected(cfg)]
     if not providers:
         say("No AI tool is installed: nothing to reach remotely. Install Claude Code, Codex or Antigravity first.")
         return 1

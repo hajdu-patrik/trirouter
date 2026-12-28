@@ -106,7 +106,7 @@ jobs:
           trirouter --help
       - name: Installer dry run
         if: needs.checks.outputs.e2e == 'true'
-        run: python install.py --dry-run --yes --providers=claude,codex,antigravity --skip=migrate
+        run: python install.py --dry-run --yes --providers=claude,codex,antigravity,kimi --skip=migrate
       - name: End-to-end install in a scratch HOME (Linux, macOS)
         if: needs.checks.outputs.e2e == 'true' && runner.os != 'Windows'
         run: python tests/smoke_install.py

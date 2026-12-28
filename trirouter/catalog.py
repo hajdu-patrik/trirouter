@@ -218,7 +218,7 @@ def is_catalog_only(skill_dir, patterns, bundled=None):
 
 def build_catalog(catalog_only=None):
     """First source wins a name clash (the hub beats app-managed copies). Catalog-only hub skills (default: config.json)
-    are native to Antigravity alone: it reads the whole hub, while Claude and Codex are pointed at their SKILL.md."""
+    are native to Antigravity alone: it reads the whole hub, while the other tools are pointed at their SKILL.md."""
     patterns = catalog_only_patterns() if catalog_only is None else parse_patterns(catalog_only)
     from . import skillscan  # lazy: it imports this module, and a hook never builds the catalog
     blocked = skillscan.uncleared([d for d in _skill_dirs(HUB, False) if not is_bundled(d)])

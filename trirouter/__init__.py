@@ -1,3 +1,3 @@
-"""trirouter: one prompt router for Claude Code, OpenAI Codex and Google Antigravity."""
+"""trirouter: one prompt router for Claude Code, OpenAI Codex, Google Antigravity and Kimi Code."""
 
 __version__ = "3.2.0"

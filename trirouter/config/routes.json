@@ -55,5 +55,19 @@
       "test":     ["main", "main", "deep"],
       "research": ["main", "main", "main"]
     }
+  },
+  "vendor": {
+    "_comment": "A session on another vendor's model (vendors.json): only effort, agents and safety are decided.",
+    "default": "main",
+    "long_context_target": "deep",
+    "table": {
+      "qa":       ["fast", "main", "deep"],
+      "general":  ["fast", "main", "deep"],
+      "math":     ["main", "deep", "deep"],
+      "study":    ["main", "main", "deep"],
+      "code":     ["main", "main", "deep"],
+      "test":     ["main", "main", "deep"],
+      "research": ["main", "main", "main"]
+    }
   }
 }

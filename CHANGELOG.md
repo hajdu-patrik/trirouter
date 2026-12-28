@@ -31,6 +31,12 @@ change, what changed rather than how; dates are ISO 8601.
 - `TRIROUTER_HOTRELOAD=0` turns off runtime hot-reloading in the hook daemon and MCP server.
 - JEV requests are restricted to `api.typesafe.ai`, `openrouter.ai` and loopback hosts by default
   (`TRIROUTER_ALLOW_CUSTOM_JEV_URL=1` allows a custom endpoint).
+- Kimi Code CLI is the fourth supported tool: `setup` connects its hooks, MCP entry and the shared skills.
+- Kimi, DeepSeek, GLM and local models behind Claude Code or Codex are recognised: the router then sets the effort level
+  (or thinking on / off) and the number of agents for that model instead of naming a Claude or GPT model.
+- `route --provider` also takes `kimi`, `deepseek`, `glm`, `local` and `other`; `--json` has a `thinking` field.
+- `ROUTER_VENDOR` names the vendor behind a gateway whose address does not tell it.
+- `doctor` says which vendor's model Claude Code runs and which setting keeps the effort choice from working.
 
 ### Removed
 - `setup --no-migrate` and `--no-completion` (use `--skip=migrate` / `--skip=completion`), `setup --jev-token` and
