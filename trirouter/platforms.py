@@ -1,5 +1,6 @@
 """OS abstraction: config locations, directory links, executables, tool detection. Windows uses directory junctions,
 which need no admin rights or Developer Mode."""
+import errno
 import json
 import os
 import re
@@ -351,9 +352,11 @@ APPEND_LOCK_WAIT_S = 2.0
 # Windows locks a byte range, and another handle cannot even read a locked byte: the lock sits far past the end of
 # any log, so a reader (doctor, the tests) never meets it.
 _LOCK_OFFSET = 1 << 40
+# Held by someone else; any other error means this file system has no locks, and waiting would not change that.
+_LOCK_BUSY = (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES, errno.EDEADLK)
 
 
-def _lock_file(f, deadline):
+def lock_file(f, deadline):
     """An exclusive OS lock on the open file (Windows msvcrt.locking on one far byte, POSIX fcntl.flock); True when
     held. Polls without blocking until `deadline`: a hook must never hang on a lock."""
     while True:
@@ -366,13 +369,13 @@ def _lock_file(f, deadline):
                 import fcntl
                 fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             return True
-        except OSError:
-            if time.monotonic() > deadline:
+        except OSError as exc:
+            if exc.errno not in _LOCK_BUSY or time.monotonic() >= deadline:
                 return False
             time.sleep(0.005)
 
 
-def _unlock_file(f):
+def unlock_file(f):
     try:
         if IS_WINDOWS:
             import msvcrt
@@ -405,7 +408,7 @@ def append_line(path, text, max_bytes=None):
         ensure_dir(path.parent)
         fd = os.open(path, (os.O_WRONLY if write_only else os.O_RDWR) | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
         with os.fdopen(fd, "wb" if write_only else "r+b", buffering=0) as f:
-            locked = _lock_file(f, time.monotonic() + APPEND_LOCK_WAIT_S)
+            locked = lock_file(f, time.monotonic() + APPEND_LOCK_WAIT_S)
             if not (locked or UNLOCKED_APPEND_IS_ATOMIC):
                 return False
             try:
@@ -414,7 +417,7 @@ def append_line(path, text, max_bytes=None):
                     _keep_newer_half(f, max_bytes)
             finally:
                 if locked:
-                    _unlock_file(f)
+                    unlock_file(f)
         _APPENDED[str(path)] = file_identity(path)
         return True
     except Exception:  # noqa: BLE001 - logging must never break the caller (a hook)

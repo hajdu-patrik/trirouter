@@ -276,7 +276,7 @@ def test_the_daily_check_refreshes_the_user_side(monkeypatch, tmp_path):
     from trirouter import core, discovery
     calls = []
     monkeypatch.setattr(core, "STATE_DIR", tmp_path)
-    monkeypatch.setattr(discovery, "wait_lock", lambda: True)
+    monkeypatch.setattr(discovery, "acquire_lock", lambda wait_s=0: True)
     monkeypatch.setattr(discovery, "release_lock", lambda: None)
     monkeypatch.setattr(discovery, "run", lambda *a, **k: None)
     monkeypatch.setattr(discovery, "learn_routing", lambda: None)

@@ -166,14 +166,14 @@ def test_a_log_can_be_read_while_another_process_appends(tmp_path):
     log = tmp_path / "logs" / "b.jsonl"
     log.parent.mkdir(parents=True)
     with open(log, "w+b") as f:
-        assert P._lock_file(f, time.monotonic() + 1)
+        assert P.lock_file(f, time.monotonic() + 1)
         try:
             f.seek(0, os.SEEK_END)
             f.write(b'{"a": 1}\n')
             f.flush()
             assert log.read_text(encoding="utf-8") == '{"a": 1}\n'
         finally:
-            P._unlock_file(f)
+            P.unlock_file(f)
 
 
 

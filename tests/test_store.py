@@ -1,7 +1,10 @@
 """The lock file and the JSON map store behind the hook state: a hook never waits past LOCK_WAIT_S nor rewrites the
-shared file without the lock, and no taker of a stale lock removes the new holder's lock."""
+shared file without the lock, and never two holders have it."""
+import errno
 import json
 import os
+import subprocess
+import sys
 import threading
 import time
 
@@ -15,183 +18,111 @@ def quick(monkeypatch):
     monkeypatch.setattr(store, "LOCK_WAIT_S", 0.1)
 
 
-def _age(path, seconds):
-    old = time.time() - seconds
+def _age(path):
+    old = time.time() - 3600
     os.utime(path, (old, old))
 
 
-def _replay_before(monkeypatch, path, step, action):
-    """Runs `action` once, right before the first os.open / os.replace / os.unlink (`step`) on `path` or a file moved
-    from it; -> a list, empty until it ran. The store must call `os.<step>` itself (Path.unlink is unseen on 3.10)."""
-    real, replayed = getattr(os, step), []
-
-    def hooked(target, *args, **kwargs):
-        if not replayed and os.fspath(target).startswith(os.fspath(path)):
-            replayed.append(step)
-            action()
-        return real(target, *args, **kwargs)
-    monkeypatch.setattr(os, step, hooked)
-    return replayed
-
-
-def test_the_lock_holds_its_owners_token_and_a_stale_takeover_keeps_the_new_holders_lock(tmp_path):
+def test_a_lock_belongs_to_one_holder_until_it_is_released(tmp_path):
     path = tmp_path / "x.lock"
-    first, second = store.FileLock(path, stale_s=10), store.FileLock(path, stale_s=10)
-    assert first.acquire() and path.read_text(encoding="utf-8") == first.token
-    assert not second.acquire()  # fresh: not taken over
-    _age(path, 11)
-    assert second.acquire() and path.read_text(encoding="utf-8") == second.token
-    first.release()  # the holder that hung past the stale age wakes up ...
-    assert path.exists() and path.read_text(encoding="utf-8") == second.token  # ... and leaves the live lock alone
+    first, second = store.FileLock(path), store.FileLock(path)
+    assert first.acquire() and first.held and not second.acquire() and not second.held
+    _age(path)
+    assert not second.acquire()  # a holder that hangs or slept with the computer still holds it
+    first.release()
+    assert not first.held and second.acquire()
+    first.release()  # released twice: the new holder keeps it
+    assert not first.acquire()
     second.release()
-    assert not path.exists()
-    first.release()  # released twice: nothing happens
-    assert first.acquire() and path.exists()
-    first.release()
-    assert list(tmp_path.iterdir()) == []  # no moved lock file left behind
-
-
-@pytest.mark.parametrize("step", ["replace", "unlink"])
-def test_release_never_removes_the_lock_of_a_taker_that_arrives_mid_release(tmp_path, monkeypatch, step):
-    """A stale takeover between the release's check and its removal must not make the old holder delete the new holder's
-    lock: the takeover is replayed before the first move and before the first removal."""
-    path = tmp_path / "x.lock"
-    first, taker = store.FileLock(path, stale_s=10), store.FileLock(path, stale_s=10)
     assert first.acquire()
-
-    def take_over():
-        if path.exists():  # still in place: the taker finds it stale and takes it over
-            _age(path, 11)
-        taker.acquire()
-    replayed = _replay_before(monkeypatch, path, step, take_over)
     first.release()
-    assert replayed and taker.held and path.read_text(encoding="utf-8") == taker.token
-    assert list(tmp_path.iterdir()) == [path]
-    taker.release()
-    assert list(tmp_path.iterdir()) == []
 
 
-def test_taking_and_releasing_a_lock_never_reads_it_back(tmp_path, monkeypatch):
-    """The first read of a new file waits for the virus scanner, and a hook takes a lock several times per prompt."""
-    lock = store.FileLock(tmp_path / "x.lock", stale_s=10)
-    monkeypatch.setattr(store.Path, "read_text", lambda *a, **k: pytest.fail("the lock file was read"))
-    assert lock.acquire()
+def test_a_slow_holder_that_releases_never_lets_two_others_in(tmp_path):
+    """Three holders (issue 23): A looks dead, B waits, A releases, C arrives in the middle of it."""
+    path = tmp_path / "x.lock"
+    a, b, c = (store.FileLock(path) for _ in range(3))
+    assert a.acquire()
+    _age(path)
+    b.acquire()
+    a.release()
+    c.acquire()
+    assert [b.held or b.acquire(), c.held].count(True) == 1
+
+
+WORKER = """
+import os, sys, time
+from trirouter import store
+path, inside, rounds = sys.argv[1], sys.argv[2], int(sys.argv[3])
+lock = store.Store("x").lock(store.Path(path))
+lock.wait_s = 60
+clashes = 0
+for _ in range(rounds):
+    with lock:
+        assert lock.held
+        os.utime(path, (1, 1))  # every holder looks dead to the others
+        try:
+            os.close(os.open(inside, os.O_CREAT | os.O_EXCL))
+        except FileExistsError:
+            clashes += 1
+            continue
+        time.sleep(0.001)
+        os.unlink(inside)
+print(clashes)
+"""
+
+
+def test_three_processes_are_never_inside_at_the_same_time(tmp_path):
+    argv = [sys.executable, "-c", WORKER, str(tmp_path / "x.lock"), str(tmp_path / "inside"), "100"]
+    workers = [subprocess.Popen(argv, cwd=store.P.REPO, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(3)]
+    results = [w.communicate(timeout=120) for w in workers]
+    assert [(out.strip(), err) for out, err in results] == [("0", "")] * 3
+
+
+def test_the_lock_of_a_killed_process_is_free_at_once(tmp_path):
+    path = tmp_path / "x.lock"
+    code = ("import sys, time; from trirouter import store; lock = store.FileLock(sys.argv[1]); "
+            "print(lock.acquire(), flush=True); time.sleep(60)")
+    holder = subprocess.Popen([sys.executable, "-c", code, str(path)], cwd=store.P.REPO, stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline().strip() == "True" and not store.FileLock(path).acquire()
+    finally:
+        holder.kill()
+        holder.communicate()
+    lock = store.FileLock(path)
+    assert lock.acquire(wait_s=5)
     lock.release()
-    assert list(tmp_path.iterdir()) == []
 
 
-def test_release_of_a_lock_that_is_already_gone_does_nothing(tmp_path):
-    path = tmp_path / "x.lock"
-    lock = store.FileLock(path, stale_s=10)
-    assert lock.acquire()
-    path.unlink()
-    lock.release()
-    assert not lock.held and list(tmp_path.iterdir()) == []
+@pytest.mark.skipif(store.P.IS_WINDOWS, reason="a file system without locks is a POSIX matter")
+def test_a_file_system_without_locks_is_not_waited_for(tmp_path, monkeypatch):
+    import fcntl
+
+    def unsupported(*_args):
+        raise OSError(errno.ENOLCK, "no locks available")
+    monkeypatch.setattr(fcntl, "flock", unsupported)
+    t0 = time.monotonic()
+    assert not store.FileLock(tmp_path / "x.lock").acquire(wait_s=5) and time.monotonic() - t0 < 1
 
 
-def test_a_lock_that_cannot_be_moved_stays_until_it_is_stale(tmp_path, monkeypatch):
-    path = tmp_path / "x.lock"
-    lock = store.FileLock(path, stale_s=10)
-    assert lock.acquire()
-
-    def refuse(src, dst):
-        raise PermissionError(13, "in use")
-    with monkeypatch.context() as m:
-        m.setattr(os, "replace", refuse)
-        lock.release()
-    assert not lock.held and path.read_text(encoding="utf-8") == lock.token and list(tmp_path.iterdir()) == [path]
-    _age(path, 11)
-    assert store.FileLock(path, stale_s=10).acquire()
-
-
-def test_a_lock_file_that_is_not_text_is_given_back_and_release_does_not_raise(tmp_path):
-    path = tmp_path / "x.lock"
-    lock = store.FileLock(path, stale_s=10)
-    assert lock.acquire()
-    path.write_bytes(b"\xff\xfe\x00")  # damaged content: not this lock's token
-    lock.release()
-    assert path.read_bytes() == b"\xff\xfe\x00" and list(tmp_path.iterdir()) == [path]
-
-
-@pytest.mark.parametrize("step", ["replace", "unlink"])
-def test_two_takers_of_a_stale_lock_never_both_get_it(tmp_path, monkeypatch, step):
-    """One taker is replayed right before the other's first move and right before its first removal, whichever
-    file that is: whichever of them ends up with the lock, it is only one."""
-    path = tmp_path / "x.lock"
-    dead, taker, other = (store.FileLock(path, stale_s=10) for _ in range(3))
-    assert dead.acquire()
-    _age(path, 11)  # its holder died
-    replayed = _replay_before(monkeypatch, path, step, other.acquire)
-    taker.acquire()
-    holders = [lock for lock in (taker, other) if lock.held]
-    assert replayed and len(holders) == 1 and path.read_text(encoding="utf-8") == holders[0].token
-    holders[0].release()
-    assert list(tmp_path.iterdir()) == []
-
-
-def test_a_late_taker_finds_the_fresh_lock_of_a_quicker_one_and_leaves_it_alone(tmp_path, monkeypatch):
-    """The quicker taker completes its whole takeover right before the late one gets as far as the guard."""
-    path = tmp_path / "x.lock"
-    dead, quick, late = (store.FileLock(path, stale_s=10) for _ in range(3))
-    assert dead.acquire()
-    _age(path, 11)
-    replayed = _replay_before(monkeypatch, tmp_path / "x.lock.break", "open", quick.acquire)
-    assert not late.acquire()
-    assert replayed and quick.held and path.read_text(encoding="utf-8") == quick.token
-    assert list(tmp_path.iterdir()) == [path]
-    quick.release()
-    assert list(tmp_path.iterdir()) == []
-
-
-def test_a_taker_stays_away_while_another_one_is_taking_over(tmp_path):
-    path = tmp_path / "x.lock"
-    dead, taker = store.FileLock(path, stale_s=10), store.FileLock(path, stale_s=10)
-    busy = store.FileLock(tmp_path / "x.lock.break", stale_s=10)
-    assert dead.acquire() and busy.acquire()  # another taker is at it
-    _age(path, 11)
-    assert not taker.acquire() and path.read_text(encoding="utf-8") == dead.token  # the stale lock was not touched
-    busy.release()
-    assert taker.acquire() and path.read_text(encoding="utf-8") == taker.token
-
-
-def test_a_guard_left_by_a_dead_taker_goes_stale_and_is_taken_over_too(tmp_path):
-    path, guard_path = tmp_path / "x.lock", tmp_path / "x.lock.break"
-    dead, taker = store.FileLock(path, stale_s=10), store.FileLock(path, stale_s=10)
-    dead_taker = store.FileLock(guard_path, stale_s=10)
-    assert dead.acquire() and dead_taker.acquire()
-    _age(path, 11)
-    assert not taker.acquire()  # the guard is still fresh
-    _age(guard_path, 11)
-    assert taker.acquire() and path.read_text(encoding="utf-8") == taker.token
-    assert list(tmp_path.iterdir()) == [path]
-
-
-def test_a_poll_of_a_live_lock_changes_nothing(tmp_path, monkeypatch):
-    path = tmp_path / "x.lock"
-    holder, poller = store.FileLock(path, stale_s=10), store.FileLock(path, stale_s=10, wait_s=0.15)
-    assert holder.acquire()
-    opened, real_open = [], os.open
-    monkeypatch.setattr(os, "open", lambda p, *a, **k: opened.append(os.fspath(p)) or real_open(p, *a, **k))
-    for name in ("replace", "unlink"):
-        monkeypatch.setattr(os, name, lambda *a, **k: pytest.fail("a live lock was touched"))
-    with poller:
-        assert not poller.held
-    assert set(opened) == {str(path)} and path.read_text(encoding="utf-8") == holder.token
-    assert list(tmp_path.iterdir()) == [path]
+def test_a_folder_that_cannot_be_written_is_no_lock_and_no_error(tmp_path):
+    (tmp_path / "file").write_text("x", encoding="utf-8")
+    with store.FileLock(tmp_path / "file" / "x.lock", wait_s=5) as lock:
+        assert not lock.held
 
 
 def test_the_context_manager_proceeds_without_the_lock_and_says_so(tmp_path, quick):
     path = tmp_path / "x.lock"
-    holder = store.FileLock(path, stale_s=10)
+    holder = store.FileLock(path)
     assert holder.acquire()
     t0 = time.monotonic()
-    with store.FileLock(path, stale_s=10, wait_s=store.LOCK_WAIT_S) as lock:
+    with store.FileLock(path, wait_s=store.LOCK_WAIT_S) as lock:
         assert not lock.held and time.monotonic() - t0 < 2
-    assert path.read_text(encoding="utf-8") == holder.token  # exiting without the lock removed nothing
+    assert not store.FileLock(path).acquire()  # leaving without the lock did not release the holder's
     holder.release()
-    with store.FileLock(path, stale_s=10, wait_s=store.LOCK_WAIT_S) as lock:
+    with store.FileLock(path, wait_s=store.LOCK_WAIT_S) as lock:
         assert lock.held
-    assert not path.exists()
+    assert not lock.held
 
 
 def test_without_the_lock_the_store_file_is_never_rewritten(tmp_path, quick):
@@ -240,7 +171,6 @@ def test_concurrent_updates_are_all_kept(tmp_path, monkeypatch):
     for t in threads:
         t.join()
     assert s.get(tmp_path, "k")["n"] == 40
-    assert [p.name for p in s.path(tmp_path).parent.iterdir()] == ["counter.json"]  # no lock, no moved lock file left
 
 
 def test_load_skips_its_own_last_write_but_sees_every_foreign_one(tmp_path, monkeypatch):

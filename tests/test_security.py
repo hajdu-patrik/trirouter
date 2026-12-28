@@ -30,7 +30,6 @@ from trirouter import (
     remote,
     secret,
     skillscan,
-    store,
 )
 
 
@@ -663,31 +662,6 @@ def test_hotreloader_respects_disable_env_var(tmp_path, monkeypatch):
     finally:
         for name in [n for n in sys.modules if n == pkg_name or n.startswith(pkg_name + ".")]:
             sys.modules.pop(name, None)
-
-
-def test_file_lock_takeover_never_creates_nested_break_files(tmp_path, monkeypatch):
-    lock_path = tmp_path / "state.lock"
-    break_path = tmp_path / "state.lock.break"
-    lock_path.write_text("stale\n", encoding="utf-8")
-    break_path.write_text("stale break\n", encoding="utf-8")
-    old = time.time() - 120
-    os.utime(lock_path, (old, old))
-    os.utime(break_path, (old, old))
-
-    opened = []
-    real_open = os.open
-
-    def spy_open(path, *args, **kwargs):
-        opened.append(os.fspath(path))
-        return real_open(path, *args, **kwargs)
-
-    monkeypatch.setattr(os, "open", spy_open)
-    lock = store.FileLock(lock_path, stale_s=10)
-    assert lock._take_over() is True
-    assert not lock_path.exists()
-    assert not break_path.exists()
-    assert not (tmp_path / "state.lock.break.break").exists()
-    assert not any(p.endswith(".break.break") for p in opened)
 
 
 @pytest.mark.parametrize("filler", ["QUJD", "a.", "-", "eyJ", "/", "git push ", " ", "\n", "://", "password", "x(", "0", "_eyJ"])

@@ -1,5 +1,5 @@
-"""Small per-user state files shared by queue_state, the JEV cache and breaker (core) and discovery: an O_EXCL lock file
-and a JSON map with expiring entries. Never raises into a hook: a failed lock is skipped."""
+"""Small per-user state files shared by queue_state, the JEV cache and breaker (core) and discovery: a lock file and a
+JSON map with expiring entries. Never raises into a hook: a failed lock is skipped."""
 import json
 import os
 import time
@@ -7,94 +7,41 @@ from pathlib import Path
 
 from . import platforms as P
 
-LOCK_STALE_S = 10   # a store lock older than this belongs to a hook that died
 LOCK_WAIT_S = 2.0   # a hook waits this long for a store lock, then proceeds without it
 
 
 class FileLock:
-    """An O_EXCL lock file with its owner's token. As a context manager it waits `wait_s`, then goes on WITHOUT the lock
-    (`held` says which): a hook must not block. Stale files are taken over one taker at a time."""
+    """The operating system's lock on a file that is never removed: it ends with its holder, so no lock is ever stale. As a
+    context manager it waits `wait_s`, then goes on WITHOUT the lock (`held` says which): a hook must not block."""
 
-    def __init__(self, path, stale_s, wait_s=0.0, allow_takeover=True):
-        self.path, self.stale_s, self.wait_s = Path(path), stale_s, wait_s
-        self.allow_takeover = allow_takeover
-        nonce = os.urandom(8).hex()
-        self.token = f"{os.getpid()} {nonce}\n"
-        self._aside = self.path.with_name(f"{self.path.name}.{nonce}")
-        self.held = False
-        self._identity = None
+    def __init__(self, path, wait_s=0.0):
+        self.path, self.wait_s = Path(path), wait_s
+        self._file = None
 
-    def acquire(self):
+    @property
+    def held(self):
+        return self._file is not None
+
+    def acquire(self, wait_s=0.0):
         try:
             P.ensure_dir(self.path.parent)
+            f = open(os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600), "r+b", buffering=0)
         except OSError:
             return False
-        for _ in range(2):
-            try:
-                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            except FileExistsError:
-                if self._stale() and self._take_over():  # a poll of a live lock only gets as far as the stat
-                    continue
-                return False
-            except OSError:
-                return False
-            with os.fdopen(fd, "w") as f:
-                f.write(self.token)
-            self._identity = P.file_identity(self.path)
-            self.held = True
+        if P.lock_file(f, time.monotonic() + wait_s):
+            self._file = f
             return True
-        return False
-
-    def _stale(self):
-        try:
-            return time.time() - self.path.stat().st_mtime > self.stale_s
-        except OSError:
-            return False
-
-    def _take_over(self):
-        """Removes the stale lock file, True when it did. Takers go one at a time through a second lock file and
-        re-check under it: a late taker finds the quicker one's fresh lock and leaves it alone."""
-        if not self.allow_takeover:
-            try:
-                os.unlink(self.path)
-                return True
-            except OSError:
-                return False
-        guard = FileLock(self.path.with_name(f"{self.path.name}.break"), self.stale_s, allow_takeover=False)
-        if not guard.acquire():
-            return False
-        try:
-            if self._stale():
-                os.unlink(self.path)
-                return True
-        except OSError:
-            pass
-        finally:
-            guard.release()
+        f.close()
         return False
 
     def release(self):
-        """Moves the file to a name only this object knows, then checks and removes it there (check-then-unlink leaves a
-        window for a taker); a taker's file (its time differs even when the inode is re-used) is moved straight back."""
-        if not self.held:
-            return
-        self.held = False
-        try:
-            os.replace(self.path, self._aside)
-        except OSError:
-            return
-        try:
-            if self._identity and P.file_identity(self._aside) == self._identity:
-                os.unlink(self._aside)
-            else:
-                os.replace(self._aside, self.path)
-        except OSError:
-            pass
+        f, self._file = self._file, None
+        if f:
+            P.unlock_file(f)
+            f.close()
 
     def __enter__(self):
-        deadline = time.monotonic() + self.wait_s
-        while not self.acquire() and time.monotonic() < deadline:
-            time.sleep(0.05)
+        self.acquire(self.wait_s)
         return self
 
     def __exit__(self, *exc):
@@ -140,7 +87,7 @@ class Store:
         return Path(state_dir) / "state" / f"{self.name}.json"
 
     def lock(self, path):
-        return FileLock(path.with_suffix(".lock"), LOCK_STALE_S, LOCK_WAIT_S)
+        return FileLock(path.with_suffix(".lock"), LOCK_WAIT_S)
 
     def _fresh(self, entry, now):
         ts = stamp(entry)

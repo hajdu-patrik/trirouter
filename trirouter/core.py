@@ -960,7 +960,7 @@ class _CacheStore(store.Store):
     """A busy lock costs the cache write, not the prompt: only CACHE_LOCK_WAIT_S is waited for it."""
 
     def lock(self, path):
-        return store.FileLock(path.with_suffix(".lock"), store.LOCK_STALE_S, CACHE_LOCK_WAIT_S)
+        return store.FileLock(path.with_suffix(".lock"), CACHE_LOCK_WAIT_S)
 
 
 ANSWERS = _CacheStore("answer_cache", ttl=CACHE_TTL_S, limit=CACHE_MAX)

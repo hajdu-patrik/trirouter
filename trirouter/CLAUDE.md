@@ -25,6 +25,8 @@ Module map, the traps the code does not show, and what was verified about the th
   `keep=` in `HotReloader` names the modules that are never purged.
 - `store.Store` rewrites a state file only under its lock. Without the lock a hook works on what it read: a lost
   update is fine, a rewrite from a stale read is not.
+- `store.FileLock` is the operating system's lock on a file that stays in `state/`: never delete a `.lock` file, a second
+  process would lock its successor. Its age means nothing; a dead holder's lock is free at once.
 - On Windows a bare program name finds the current folder first: importing `platforms.py` turns that off for this process
   and its children (`NoDefaultCurrentDirectoryInExePath`), and lookups go through `P.which` / `P.find_exe`. `ask_cli.py`
   is run on its own and repeats both.

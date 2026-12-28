@@ -276,4 +276,3 @@ def test_concurrent_failures_are_all_counted(monkeypatch):
     for t in threads:
         t.join()
     assert core.BREAKER.get(core.STATE_DIR, "jev")["failures"] == 40
-    assert not core.BREAKER.path(core.STATE_DIR).with_suffix(".lock").exists()

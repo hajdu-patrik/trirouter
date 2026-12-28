@@ -64,6 +64,8 @@ change, what changed rather than how; dates are ISO 8601.
   (setuptools 77 or newer); the test extra needs pytest 9.
 
 ### Fixed
+- Two hooks can no longer hold the same state lock when an earlier holder was slow, for example after the computer slept
+  (#23).
 - On Windows a program planted in the current folder (`codex.cmd`, `node.exe`, `git.exe`) is never started instead of
   the installed one, neither by trirouter nor by `cli-bridge`.
 - `models` tries out models in trirouter's own folder, so it never runs the hooks of the project it was started in.

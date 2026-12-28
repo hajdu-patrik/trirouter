@@ -370,15 +370,16 @@ def test_maybe_start_spawns_once_per_24_hours(spawned):
     assert argv[1:] == ["-m", "trirouter.discovery", "--scheduled"] and env[D.CHILD_ENV] == "1"
     assert D.maybe_start(now + 3600) is False and D.maybe_start(now + 23 * 3600) is False
     assert D.maybe_start(now + 24 * 3600 + 1) is True and len(spawned) == 2
-    assert not D.lock_file().exists()  # the hook only holds the lock while it stamps
+    assert D.acquire_lock()  # the hook only holds the lock while it stamps
+    D.release_lock()
 
 
-def test_maybe_start_respects_the_lock_and_takes_over_a_stale_one(spawned):
-    D.lock_file().parent.mkdir(parents=True, exist_ok=True)
-    D.lock_file().write_text("123 0", encoding="utf-8")
-    assert D.maybe_start() is False and not spawned  # a check is running
-    old = time.time() - D.LOCK_STALE_S - 60
-    os.utime(D.lock_file(), (old, old))
+def test_maybe_start_respects_the_lock_of_a_running_check(spawned):
+    assert D.acquire_lock()
+    old = time.time() - 24 * 3600
+    os.utime(D.lock_file(), (old, old))  # a check may take long: its age says nothing
+    assert D.maybe_start() is False and not spawned
+    D.release_lock()
     assert D.maybe_start() is True and len(spawned) == 1
 
 
@@ -412,7 +413,8 @@ def test_scheduled_run_records_state_log_and_a_note_shown_once(fake, monkeypatch
     state = D.read_state()
     assert state["changed"] and state["results"]["codex"]["added"] == ["gpt-new"] and state["last_start"] > 0
     assert "gpt-new" in D.log_file().read_text(encoding="utf-8")
-    assert not D.lock_file().exists()
+    assert D.acquire_lock()  # the check has released it
+    D.release_lock()
     note = D.pending_note()
     assert "new model available: Codex gpt-new" in note and D.pending_note() == ""
     assert D.last_check()[1] is True
@@ -431,7 +433,8 @@ def test_scheduled_run_logs_an_unexpected_error_and_exits_zero(fake, monkeypatch
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(D, "run", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
     assert D.main(["--scheduled"]) == 0
-    assert "RuntimeError: boom" in D.log_file().read_text(encoding="utf-8") and not D.lock_file().exists()
+    assert "RuntimeError: boom" in D.log_file().read_text(encoding="utf-8") and D.acquire_lock()
+    D.release_lock()
 
 
 

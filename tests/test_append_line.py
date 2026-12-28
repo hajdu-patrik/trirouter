@@ -72,7 +72,7 @@ def test_append_line_concurrent_threads(tmp_path, monkeypatch, locked):
     """Without the lock (a holder kept it past the wait) the line is still appended whole: a seek to the end plus a
     write lets two writers overwrite each other, O_APPEND puts every write at the end the file has at that moment."""
     if not locked:
-        monkeypatch.setattr(P, "_lock_file", lambda f, deadline: False)
+        monkeypatch.setattr(P, "lock_file", lambda f, deadline: False)
     path = tmp_path / "shared.jsonl"
 
     def write(tag):
@@ -107,13 +107,13 @@ def test_append_line_past_a_held_lock_writes_only_where_appends_are_atomic_and_n
     path = tmp_path / "a.jsonl"
     lines = [json.dumps({"i": i, "pad": "x" * 100}) for i in range(60)]
     with open(path, "w+b") as holder:
-        assert P._lock_file(holder, time.monotonic() + 1)
+        assert P.lock_file(holder, time.monotonic() + 1)
         try:
             t0 = time.monotonic()
             assert all(P.append_line(path, line, max_bytes=2000) is atomic for line in lines)
             assert time.monotonic() - t0 < 30
         finally:
-            P._unlock_file(holder)
+            P.unlock_file(holder)
     assert path.read_text(encoding="utf-8").splitlines() == (lines if atomic else [])  # nothing cut
     assert P.append_line(path, lines[0], max_bytes=2000) is True  # the lock is free again: this one rotates
     kept = path.read_text(encoding="utf-8").splitlines()

@@ -229,7 +229,7 @@ def test_network_setup_is_inside_the_jev_time_bound(monkeypatch):
 
 
 def test_busy_cache_lock_costs_the_write_not_the_prompt(tmp_path):
-    held = store.FileLock(core.ANSWERS.path(core.STATE_DIR).with_suffix(".lock"), stale_s=60)
+    held = store.FileLock(core.ANSWERS.path(core.STATE_DIR).with_suffix(".lock"))
     assert held.acquire()
     try:
         t0 = time.perf_counter()

@@ -15,7 +15,6 @@ EXE = {p: P.PROVIDERS[p]["exe"] for p in ALL}
 LEVELS = ("minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 DEFAULT_LEVELS = ["low", "medium", "high"]
 INTERVAL_S = 24 * 3600
-LOCK_STALE_S = 2 * 3600       # a check that died keeps its lock this long at most
 LOCK_WAIT_S = 10              # the background process waits this long for the hook to hand over the lock
 PROBE_PROMPT = "#norouter Reply with exactly: OK"
 PROBE_TIMEOUT_S = 180
@@ -87,11 +86,11 @@ def auto_enabled(cfg=None):
 _held = None  # the lock this process holds, while it does
 
 
-def acquire_lock():
-    """True when this process now holds the lock; a lock older than LOCK_STALE_S is taken over."""
+def acquire_lock(wait_s=0.0):
+    """True when this process now holds the lock; it ends with the process."""
     global _held
-    lock = store.FileLock(lock_file(), LOCK_STALE_S)
-    if lock.acquire():
+    lock = store.FileLock(lock_file())
+    if lock.acquire(wait_s):
         _held = lock
     return _held is lock
 
@@ -101,16 +100,6 @@ def release_lock():
     if _held:
         _held.release()
         _held = None
-
-
-def wait_lock():
-    end = time.time() + LOCK_WAIT_S
-    while True:
-        if acquire_lock():
-            return True
-        if time.time() >= end:
-            return False
-        time.sleep(0.5)
 
 
 def due(now=None):
@@ -580,7 +569,7 @@ def check_targets():
 
 
 def run_scheduled():
-    if not wait_lock():
+    if not acquire_lock(LOCK_WAIT_S):
         return
     try:
         try:
