@@ -62,18 +62,21 @@ Module map, the traps the code does not show, and what was verified about the to
 
 ## Verified facts about the tools
 
-- Claude Code (2.1.289): `claude --help` lists `--effort low|medium|high|xhigh|max` and `--model` aliases; `haiku` works
+- Claude Code (2.1.357): `claude --help` lists `--effort low|medium|high|xhigh|max` and `--model` aliases; `haiku` works
   too, but versions before 2.1.301 resolve it to Haiku 4.5. A SessionStart hook's `systemMessage` shows in the terminal
   as `SessionStart:startup says: ...` and in the desktop app's Code tab, and stays out of the context.
   That app saves `claude_desktop_config.json` in its own format, without a final newline.
-- Codex (0.156.1): ChatGPT-plan logins reject gpt-6-astra, gpt-6-sol and gpt-5.6-sol, and gpt-5.5 answers 404;
+- Codex (0.163.0): ChatGPT-plan logins reject gpt-6-astra, gpt-6-sol, gpt-5.6-sol and gpt-5.5 (`model_not_found`);
+  a used-up quota says "You've hit your usage limit ... try again at Jan 22nd, 2027 10:00 AM" (cli-bridge notes the date);
   `codex debug models` lists the CLI's whole catalog, not what an account may use. A new hook runs only after it is
   trusted once (`codex` -> `/hooks`). Roles are `[agents.<model_>-<effort>]` in `config.toml` (`.` becomes `_`).
-- Antigravity (agy 1.2.x): the effort is part of the model slug; an agent's `model` accepts only inherit / flash / pro /
-  flash_lite and pins no effort; `agy --agent` keeps the session's model. `skills.json` paths must be absolute and
-  links inside an entry are not followed. `PreInvocation` fires before every model call without the prompt text (read
-  it from `transcriptPath`: a `USER_INPUT` line with `<USER_REQUEST>`); hooks run through `cmd /c`, so the hook calls
-  the space-free shim.
+- Antigravity (agy 1.6.4): the effort is part of the model slug; an agent's `model` accepts only inherit / flash (runs
+  Gemini 4 Hydrogen) / pro (Gemini Helium) / flash_lite and pins no effort; `agy --agent` keeps the session's model.
+  `skills.json` paths must be absolute and links inside an entry are not followed; hooks run through `cmd /c`, so the
+  hook calls the space-free shim. `PreInvocation` fires before every model call: `lastUserInput` holds the prompt each
+  time (empty in a subagent, whose `rootConversationId` differs), `invocationNum` starts again at 0 after a subagent's
+  answer, and the transcript (a `USER_INPUT` line with `<USER_REQUEST>`) can lag behind. Its documentation calls
+  `ephemeralMessage` deprecated for `systemMessage`, which stays in the history.
 - Kimi Code (2.9.1): hooks live in `~/.kimi-code/config.toml` (`KIMI_CODE_HOME` moves it), run through the shell, and get the
   prompt as a list of content parts; `additionalContext` reaches the model. Subagents inherit the session's model and thinking
   level, an agent file cannot pin either, so there are no Kimi workers. `kimi doctor` validates the file.

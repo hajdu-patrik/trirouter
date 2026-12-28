@@ -227,6 +227,7 @@ def evaluate_safety(path):
 
 
 def main(paths):
+    core.tool_unavailable = lambda tool: ""  # the numbers must not depend on which tools this computer has
     special = {"skill": evaluate_skills, "safety": evaluate_safety}
     failed = [p for p in paths if not special.get(Path(p).stem.split("_")[0], evaluate)(p)]
     return 1 if failed else 0  # every file is reported, even after a failure

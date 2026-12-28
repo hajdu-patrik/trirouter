@@ -43,6 +43,9 @@ change, what changed rather than how; dates are ISO 8601.
   `--openrouter-key` (use `--jev-token-stdin`); each now says what replaces it.
 
 ### Changed
+- Antigravity routes to the current Gemini models (Helium, Hydrogen, Neon, Carbon) instead of the retired ones.
+- A tool that is switched off, not installed or out of quota is no longer named for a cross-check or a hand-over; an
+  override tag such as `#codex` still reaches it.
 - Without JEV, everyday Hungarian and English requests (dictated, without accents, about what is on the screen) get the
   right task type far more often, and the routing evaluation measures them.
 - The safety question no longer comes up when a prompt only asks about, builds, fixes or negates a deletion, a payment or a
@@ -77,6 +80,9 @@ change, what changed rather than how; dates are ISO 8601.
   (setuptools 77 or newer); the test extra needs pytest 9.
 
 ### Fixed
+- The daily model check drops retired Antigravity models also when all of them were replaced at once.
+- Antigravity routes a prompt that its transcript does not hold yet, and leaves its subagents' own calls alone.
+- cli-bridge says until when a tool has no quota left.
 - Two hooks can no longer hold the same state lock when an earlier holder was slow, for example after the computer slept
   (#23).
 - On Windows a program planted in the current folder (`codex.cmd`, `node.exe`, `git.exe`) is never started instead of

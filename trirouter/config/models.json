@@ -225,79 +225,91 @@
   "antigravity": {
     "models": [
       {
-        "id": "gemini-3.8-flash",
+        "id": "gemini-helium",
         "selectable": true,
         "role": "balanced",
-        "agent_tier": "flash",
+        "agent_tier": "pro",
+        "agent_role": "deep",
         "levels": [
           "low",
           "medium",
-          "high"
+          "high",
+          "xhigh"
         ],
         "slug": "{id}-{effort}",
-        "description": "Gemini 3.8 Flash - newest fast Gemini; everyday tasks"
+        "description": "Gemini Helium - fast everyday model; routine coding, many tool calls, parallel subagents"
       },
       {
-        "id": "gemini-3.7-flash",
-        "selectable": true,
-        "role": "balanced",
-        "levels": [
-          "low",
-          "medium",
-          "high"
-        ],
-        "slug": "{id}-{effort}",
-        "description": "Gemini 3.7 Flash - previous fast Gemini"
-      },
-      {
-        "id": "gemini-3.6-flash",
+        "id": "gemini-4-hydrogen",
         "selectable": true,
         "role": "fast",
+        "agent_tier": "flash",
+        "agent_role": "balanced",
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "slug": "{id}-{effort}",
+        "description": "Gemini 4 Hydrogen - fast model for simple everyday work, the one before Helium"
+      },
+      {
+        "id": "gemini-4-neon",
+        "selectable": true,
+        "role": "deep",
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "slug": "{id}-{effort}",
+        "description": "Gemini 4 Neon - deep reasoning at good speed; complex system design, hard analysis; paid plans"
+      },
+      {
+        "id": "gemini-4-carbon",
+        "selectable": true,
+        "role": "deep",
         "levels": [
           "low",
           "medium",
           "high"
         ],
         "slug": "{id}-{effort}",
-        "description": "Gemini 3.6 Flash - older fast Gemini"
+        "description": "Gemini 4 Carbon - flagship for the most demanding single-model work; slower and dearer than Neon; paid plans"
       },
       {
-        "id": "gemini-3.1-pro",
+        "id": "gemini-pro-orchestrator",
         "selectable": true,
         "role": "deep",
-        "agent_tier": "pro",
+        "levels": [],
+        "slug": "{id}",
+        "description": "Gemini Pro Orchestrator - a planner model that hands the steps to a fast executor; long multi-step work"
+      },
+      {
+        "id": "claude-sonnet-5-5",
+        "selectable": true,
+        "role": "balanced",
         "levels": [
           "low",
+          "medium",
           "high"
         ],
         "slug": "{id}-{effort}",
-        "description": "Gemini 3.1 Pro - strongest Gemini; hard reasoning, long context"
+        "description": "Claude Sonnet 5.5 inside Antigravity"
       },
       {
-        "id": "claude-sonnet-4-6",
-        "selectable": true,
-        "role": "balanced",
-        "levels": [],
-        "slug": "{id}",
-        "description": "Claude Sonnet 4.6 (Thinking) inside Antigravity"
-      },
-      {
-        "id": "claude-opus-4-6-thinking",
+        "id": "claude-opus-5-5",
         "selectable": true,
         "role": "deep",
-        "levels": [],
-        "slug": "{id}",
-        "description": "Claude Opus 4.6 (Thinking) inside Antigravity - strongest non-Gemini option"
-      },
-      {
-        "id": "gpt-oss-120b",
-        "selectable": true,
-        "role": "balanced",
         "levels": [
-          "medium"
+          "low",
+          "medium",
+          "high"
         ],
         "slug": "{id}-{effort}",
-        "description": "GPT-OSS 120B (Medium) - open-weight model"
+        "description": "Claude Opus 5.5 inside Antigravity - strongest non-Gemini option"
       }
     ]
   }

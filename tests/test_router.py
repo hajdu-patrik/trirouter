@@ -191,9 +191,9 @@ def test_jev_model_pick_every_provider(monkeypatch):
     d, text, _, _ = core.route("Write a haiku", "codex", backend="jev")
     assert d.get("model") is None
     assert "gpt-6-sol" not in text
-    monkeypatch.setattr(core, "ask_jev", lambda p, q: fake("gemini-3.1-pro", "medium"))  # pro has low/high only
+    monkeypatch.setattr(core, "ask_jev", lambda p, q: fake("gemini-4-carbon", "xhigh"))  # has no xhigh
     _, text, _, _ = core.route("Write a haiku", "antigravity", backend="jev")
-    assert "`gemini-3.1-pro-high`" in text
+    assert "`gemini-4-carbon-high`" in text
     monkeypatch.setattr(core, "ask_jev", lambda p, q: fake("gpt-daybreak-red-latest", "high"))  # not selectable
     d, _, _, _ = core.route("Write a haiku", "codex", backend="jev")
     assert d.get("model") is None
@@ -204,13 +204,13 @@ def test_route_antigravity_deep_delegates_to_the_pro_agent():
     assert d["primary"] == "deep"
     assert d["target_agent"] == "gemini-pro-worker"
     assert "`gemini-pro-worker`" in text
-    assert "gemini-3.1-pro-high" in text
+    assert "gemini-4-neon-high" in text
 
 
 def test_route_antigravity_model_name_has_effort():
     d, text, _, _ = core.route("Mi Magyarország fővárosa?", "antigravity")
     assert d["primary"] == "fast"
-    assert "gemini-3.8-flash-low" in text
+    assert "gemini-helium-low" in text
 
 
 def test_route_skill_native_vs_cross_tool():
@@ -354,6 +354,33 @@ def test_hook_antigravity_plan_mode_prompt_is_routed(monkeypatch, capsys, tmp_pa
                   encoding="utf-8")
     out = run(monkeypatch, capsys, "antigravity", "PreInvocation", {"conversationId": "p1", "transcriptPath": str(tr)})
     assert "task=test" in out["injectSteps"][0]["ephemeralMessage"]
+
+
+def test_hook_antigravity_routes_last_user_input_before_the_transcript_has_it(monkeypatch, capsys, tmp_path):
+    tr = tmp_path / "transcript.jsonl"
+    payload = {"conversationId": "c", "rootConversationId": "c", "transcriptPath": str(tr), "invocationNum": 0,
+               "lastUserInput": "/plan Write pytest tests for the parser"}
+
+    def call(**changed):
+        return run(monkeypatch, capsys, "antigravity", "PreInvocation", {**payload, **changed})
+
+    def transcript(*steps):
+        tr.write_text("".join(json.dumps({"step_index": i, "type": "USER_INPUT", "content": f"<USER_REQUEST>{text}</USER_REQUEST>"})
+                              + "\n" for i, text in steps), encoding="utf-8")
+
+    assert "task=test" in call()["injectSteps"][0]["ephemeralMessage"]
+    transcript((0, "/plan Write pytest tests for the parser"))
+    assert call(invocationNum=1) is None and call() is None  # invocationNum starts again after a subagent's answer
+    assert "task=code" in call(lastUserInput="Fix the bug in the login function")["injectSteps"][0]["ephemeralMessage"]
+    transcript((0, "Write pytest tests for the parser"), (9, "Write pytest tests for the parser"))
+    assert call() is not None and call() is None  # the same words again, a new turn
+
+
+def test_hook_antigravity_leaves_subagents_alone(monkeypatch, capsys, tmp_path):
+    tr = tmp_path / "transcript.jsonl"
+    tr.write_text(json.dumps({"step_index": 0, "type": "USER_INPUT", "content": "Write pytest tests"}) + "\n", encoding="utf-8")
+    assert run(monkeypatch, capsys, "antigravity", "PreInvocation", {
+        "conversationId": "child", "rootConversationId": "parent", "transcriptPath": str(tr), "lastUserInput": ""}) is None
 
 
 def test_hook_antigravity_missing_transcript(monkeypatch, capsys, tmp_path):

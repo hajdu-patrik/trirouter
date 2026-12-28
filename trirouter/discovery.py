@@ -341,6 +341,12 @@ def _is_listed(provider, model_id, cat_model, listing):
     return False
 
 
+def _whole_new_generation(listing):
+    """Antigravity replaces all its models within weeks: a list of several models of known vendors is believed even
+    when it names none of the old ones."""
+    return len(listing) > 1 and all(core.model_vendor(i) in ("gemini", "claude", "gpt") for i in listing)
+
+
 def _word(ok, model_id=""):
     if ok is None and _why.get(model_id):
         return f"could not check ({_why[model_id]})"
@@ -401,7 +407,8 @@ def check_provider(provider, exe, catalog, local, mode, today, say):
     loc = local.setdefault(provider, {})
     ids = list(known) + [i for i in loc if i not in known]
     selected = [i for i in ids if _selectable(known.get(i), loc.get(i))]
-    if selected and not any(_is_listed(provider, i, known.get(i), listing) for i in selected):
+    if selected and not any(_is_listed(provider, i, known.get(i), listing) for i in selected) \
+            and not (provider == "antigravity" and _whole_new_generation(listing)):
         raise Unchecked("the list names none of the models in use; not trusted")
     _check_new(provider, exe, listing, known, loc, res, today, banned, say)
     full = mode == "probe" and provider == "codex"

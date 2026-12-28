@@ -69,10 +69,10 @@
         "text": "Use the `cli-bridge` skill to run this task with Codex (`--model {model} --effort {effort}`)."
       },
       "cli:antigravity": {
-        "model": "gemini-3.1-pro",
+        "model": "gemini-4-neon",
         "efforts": [
-          "low",
-          "high"
+          "high",
+          "xhigh"
         ],
         "slug": "{id}-{effort}",
         "text": "Use the `cli-bridge` skill to run this task with Antigravity (`--model {slug}`)."
@@ -90,7 +90,7 @@
     ],
     "verify": {
       "codex": "Then get an independent review of the result via the `cli-bridge` skill (codex, `--model gpt-5.6-terra --effort high`).",
-      "antigravity": "Then have Antigravity solve it independently via the `cli-bridge` skill (antigravity, `--model gemini-3.1-pro-high`) and compare; report any disagreement."
+      "antigravity": "Then have Antigravity solve it independently via the `cli-bridge` skill (antigravity, `--model gemini-4-neon-high`) and compare; report any disagreement."
     },
     "overrides": {
       "#haiku": "fast",
@@ -154,11 +154,11 @@
     }
   },
   "antigravity": {
-    "_comment": "Antigravity agents pin a model tier (flash / pro) but no effort, and only as subagents: one agent per tier (agent_template with {tier}); the deep tier delegates to Pro.",
+    "_comment": "Antigravity agents pin a model tier (flash / pro) but no effort, and only as subagents: one agent per tier (agent_template with {tier}). Which model a tier runs is Antigravity's choice: models.json agent_tier records it.",
     "agent_template": "gemini-{tier}-worker",
     "tiers": {
       "main": {
-        "model": "gemini-3.8-flash",
+        "model": "gemini-helium",
         "efforts": [
           "medium",
           "high"
@@ -166,7 +166,7 @@
         "text": "Answer directly. Best-fit model: `{slug}`."
       },
       "fast": {
-        "model": "gemini-3.8-flash",
+        "model": "gemini-helium",
         "efforts": [
           "low",
           "medium"
@@ -174,12 +174,13 @@
         "text": "Trivial request: answer directly and briefly. Best-fit model: `{slug}`."
       },
       "deep": {
-        "model": "gemini-3.1-pro",
+        "model": "gemini-4-neon",
         "efforts": [
-          "high"
+          "high",
+          "xhigh"
         ],
         "agent": "gemini-pro-worker",
-        "text": "Hard request: delegate the work to the `{agent}` subagent (it runs on Gemini Pro) and report its result - unless this session already runs Gemini Pro (`{slug}`); then plan first, work step by step and verify."
+        "text": "Hard request, best-fit model `{slug}`: when this session runs Gemini 4 Neon or Carbon, plan first, work step by step and verify; otherwise delegate the work to the `{agent}` subagent and report its result."
       }
     },
     "model_pick": {

@@ -183,6 +183,13 @@ def test_antigravity_model_gone_from_the_list_is_removed(fake):
     assert result(out, "antigravity")["removed"] == ["gem-pro"] and "gem-pro" not in core.models_for("antigravity")
 
 
+def test_a_whole_new_generation_replaces_the_retired_models(fake):
+    fake.agy_list = (0, agy_text("gemini-9-neon-low", "gemini-9-neon-high", "claude-opus-9"))
+    out = D.run("discover", apply=True, say=None)
+    assert result(out, "antigravity")["removed"] == ["gem-flash", "gem-pro"]
+    assert set(core.models_for("antigravity")) == {"gemini-9-neon", "claude-opus-9"}
+
+
 def test_full_probe_mode_tries_every_known_codex_model(fake):
     fake.codex_probe["gpt-b"] = (1, "ERROR: The 'gpt-b' model does not exist")
     fake.codex_probe["gpt-old"] = (0, "OK")
@@ -611,6 +618,18 @@ def test_literal_tier_agent_follows_the_substitutes_agent_tier(fake):
     text, _, model, agent, _ = core.resolve_tier(tier_decision("deep"), targets, core.models_for("antigravity"),
                                               provider="antigravity")
     assert (model, agent, text) == ("gem-flash", "gemini-flash-worker", "Delegate to `gemini-flash-worker` (gem-flash-high).")
+
+
+def test_literal_tier_agent_stays_while_another_model_backs_its_tier(fake):
+    catalog = json.loads(json.dumps(CATALOG))
+    catalog["antigravity"]["models"][0]["agent_tier"] = "pro"
+    (core.CFG_DIR / "models.json").write_text(json.dumps(catalog), encoding="utf-8")
+    retire("antigravity", "gem-pro")
+    targets = {"agent_template": "gemini-{tier}-worker", "tiers": {"deep": {
+        "model": "gem-pro", "efforts": ["high"], "agent": "gemini-pro-worker", "text": "Delegate to `{agent}` ({slug})."}}}
+    _, _, model, agent, _ = core.resolve_tier(tier_decision("deep"), targets, core.models_for("antigravity"),
+                                              provider="antigravity")
+    assert (model, agent) == ("gem-flash", "gemini-pro-worker")
 
 
 def test_literal_tier_agent_without_a_substitute_tier_uses_model_pick(fake):

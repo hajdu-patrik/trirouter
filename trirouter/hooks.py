@@ -82,13 +82,9 @@ def _user_request(content):
     return AGY_MODE_PREFIX.sub("", body if opened and closed else content)
 
 
-@guarded((None, None))
-def _antigravity_prompt(payload):
-    """(prompt, turn_key) of the latest user turn in the transcript, or (None, None)."""
-    path = _text(payload.get("transcriptPath"))
-    if not path:
-        return None, None
-    for line in _transcript_tail(path):
+def _transcript_prompt(path):
+    """(prompt, step index) of the transcript's latest user turn, or (None, None)."""
+    for line in _transcript_tail(path) if path else []:
         try:
             entry = json.loads(line)
         except ValueError:
@@ -97,18 +93,35 @@ def _antigravity_prompt(payload):
             continue
         text = _user_request(_text(entry.get("content")) or "").strip()
         if text:
-            step = entry.get("step_index")
-            return text, f"{payload.get('conversationId', '')}:{_short_hash(text) if step is None else step}"
+            return text, entry.get("step_index")
     return None, None
 
 
+@guarded((None, None))
+def _antigravity_prompt(payload):
+    """(prompt, (turn key, transcript step)) of the current user turn; (None, None) without one and in a subagent, whose
+    task the parent wrote. The transcript can lag behind `lastUserInput`, which agy before 1.4.7 did not send."""
+    conversation = payload.get("conversationId", "")
+    if payload.get("rootConversationId") not in (None, "", conversation):
+        return None, None
+    text, step = _transcript_prompt(_text(payload.get("transcriptPath")))
+    said = _user_request(_text(payload.get("lastUserInput")) or "").strip()
+    if said and said != text:
+        text, step = said, None
+    return (text, (f"{conversation}:{_short_hash(text)}", step)) if text else (None, None)
+
+
 def _first_time(turn_key):
-    """PreInvocation fires before every model call of a turn: only the first call of a user turn is routed."""
+    """PreInvocation fires before every model call of a turn: only the first call of a user turn is routed. The same
+    words again are a new turn once the transcript has them at another step."""
+    key, step = turn_key
+
     def mark(entry):
-        first = not entry.get("routed")
-        entry["routed"] = True
+        known = entry.get("step")
+        first = not entry.get("routed") or None not in (step, known) and step != known
+        entry.update(routed=True, step=known if step is None else step)
         return first
-    return bool(SEEN.update(core.STATE_DIR, turn_key, mark, missing={})[0])
+    return bool(SEEN.update(core.STATE_DIR, key, mark, missing={})[0])
 
 
 def extract_prompt(raw, provider):

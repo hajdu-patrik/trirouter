@@ -298,7 +298,7 @@ def _antigravity_agents(targets):
         if name in seen:
             continue
         seen.add(name)
-        desc, body = _template(_role_template(mdef), model)
+        desc, body = _template(f"{mdef.get('agent_role') or mdef.get('role') or DEFAULT_ROLE}-worker", model)
         out.append(("antigravity", name, mdef["agent_tier"], None,
                     f"{desc}. Model tier {mdef['agent_tier']} ({model}); Antigravity sets the reasoning effort. "
                     f"Use when the [router] context names {name}.", body))

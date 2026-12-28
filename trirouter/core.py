@@ -429,6 +429,18 @@ def disconnected(cfg=None):
     return [p for p in platforms.PROVIDER_NAMES if isinstance(names, list) and p in names]
 
 
+def tool_unavailable(tool):
+    """Why another tool cannot be asked now, '' when it can. cli-bridge notes a used-up quota in cli_limits.json."""
+    if tool in disconnected():
+        return "switched off"
+    if not platforms.find_exe(platforms.PROVIDERS[tool]["exe"]):
+        return "not installed"
+    until = platforms.read_json(STATE_DIR / "state" / "cli_limits.json", {}, kind=dict).get(tool)
+    if isinstance(until, (int, float)) and until > time.time():
+        return f"no quota left until {time.strftime('%Y-%m-%d %H:%M', time.localtime(until))}"
+    return ""
+
+
 def hook_transport(cfg=None):
     """config.json hooks.transport: "http" (the hook daemon) or "command" (the default)."""
     cfg = user_config() if cfg is None else cfg
@@ -1140,6 +1152,16 @@ def decide(answers, routes, skills_by_name=None, prompt=""):
     return result
 
 
+def drop_unavailable_tools(d, routes):
+    """No cross-check by, and no hand-over to, a tool that cannot answer; an override tag asks for it by name and stays."""
+    for key, tool in (("verify", d.get("verify")), ("primary", d["primary"].partition("cli:")[2])):
+        reason = tool_unavailable(tool) if tool and d["backend"] != "override" else ""
+        if reason:
+            d[key] = "" if key == "verify" else routes.get("cloud_replace", {}).get(d["primary"], "main")
+            if "quota" in reason:
+                d.setdefault("notes", []).append(f"{tool} left out: {reason}")
+
+
 def force_inline(d, note):
     """The decision turned into 'answer in this session' (no subagent, no extra agents, no cross-check)."""
     d.update(primary="main", verify="", extra_agents=0)
@@ -1247,9 +1269,11 @@ def _available_spec(d, spec, targets, models, provider):
     agent = spec.get("agent", "")
     if not agent or "{" in agent:
         return dict(spec, model=substitute), pool
-    # A literal agent (Antigravity's gemini-pro-worker) belongs to the old model's agent tier.
+    # A literal agent (Antigravity's gemini-pro-worker) exists while some offered model stands behind its agent tier.
     tier = pool[substitute].get("agent_tier")
     template = targets.get("agent_template", "")
+    if "{tier}" in template and agent in {template.format(tier=m.get("agent_tier")) for m in pool.values()}:
+        return dict(spec, model=substitute), pool
     if tier and "{tier}" in template:
         return dict(spec, model=substitute, agent=template.format(tier=tier)), pool
     return dict(targets.get("model_pick") or {"text": "Answer directly in this session."}, model=substitute), pool
@@ -1440,6 +1464,7 @@ def route(prompt, provider, backend=None, session_model=None, previous=None, ven
     routes, targets, effort, models = routing_tables(provider, vendor)
 
     def finish(d, hit, lang_code):
+        drop_unavailable_tools(d, routes)
         if vendor:
             fit_vendor(d, vendor)
         return render(d, hit, targets, provider, lang_code, models, None if vendor else session_model, vendor)

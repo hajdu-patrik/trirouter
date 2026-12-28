@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Runs the Codex or Antigravity CLI headless, read-only: `ask_cli.py codex|antigravity [--model M] [--effort E]
-[--prompt-file FILE]` (the file is deleted once read, else stdin). Exit 2: usage, missing CLI, cloud; 3: timeout."""
+[--prompt-file FILE]` (the file is deleted once read, else stdin). Exit 2: usage, missing CLI, cloud; 3: timeout; 4: no quota left."""
 import argparse
+import json
 import os
 import re
 import shutil
@@ -10,11 +11,17 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 TIMEOUT_S = int(os.environ.get("CLI_BRIDGE_TIMEOUT", "600"))
 MAX_PROMPT_BYTES = 512 * 1024
 OPTION_RE = re.compile(r"[A-Za-z0-9_.:/-]+")  # a model or effort name reaches the CLI as an argument: one plain word
+LIMIT_RE = re.compile(r"usage limit|rate limit|quota|too many requests|\b429\b", re.I)
+LIMIT_AT_RE = re.compile(r"again at (?:([a-z]{3})[a-z]* (\d{1,2})[a-z]{0,2},? (\d{4}),? )?(\d{1,2}):(\d\d) ?([ap])m", re.I)
+LIMIT_IN_RE = re.compile(r"again in ((?:\d+(?:\.\d+)? ?[a-z]+[ ,]*){1,4})", re.I)
+MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+UNKNOWN_LIMIT_S = 3600  # the message names no time: the router tries the tool again an hour later
 if os.name == "nt":
     # shutil.which and cmd.exe try the current folder first: a cloned repo could plant a codex.cmd or node.exe there
     os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
@@ -65,8 +72,7 @@ def _is_temp_prompt_file(path):
         resolved = path.resolve(strict=True)
     except OSError:
         return False
-    state_tmp = Path(os.environ.get("TRIROUTER_HOME") or Path.home() / ".trirouter") / "tmp"
-    for root in (state_tmp, Path(tempfile.gettempdir())):
+    for root in (state_dir() / "tmp", Path(tempfile.gettempdir())):
         try:
             if resolved.is_relative_to(root.resolve()):
                 return True
@@ -97,6 +103,42 @@ def read_prompt(prompt_file):
     if prompt_file:
         prompt_file.unlink()
     return data.decode("utf-8-sig", errors="replace").replace("\x00", "").strip()
+
+
+def state_dir():
+    return Path(os.environ.get("TRIROUTER_HOME") or Path.home() / ".trirouter")
+
+
+def limit_end(text, now):
+    """When the quota is back according to a CLI's message, as a timestamp; None when it is about something else."""
+    if not LIMIT_RE.search(text):
+        return None
+    if at := LIMIT_AT_RE.search(text):
+        month, day, year, hour, minute, half = at.groups()
+        date = (int(year), MONTHS.index(month.lower()) + 1, int(day)) if month and month.lower() in MONTHS \
+            else time.localtime(now)[:3]
+        end = time.mktime((*date, int(hour) % 12 + 12 * (half.lower() == "p"), int(minute), 0, 0, 0, -1))
+        return end if end > now or month else end + 24 * 3600
+    if wait := LIMIT_IN_RE.search(text):
+        units = {"d": 86400, "h": 3600, "m": 60, "s": 1}
+        return now + sum(float(n) * units.get(unit.lower(), 0) for n, unit in re.findall(r"(\d+(?:\.\d+)?) ?([a-z])", wait[1], re.I))
+    return now + UNKNOWN_LIMIT_S
+
+
+def note_limit(tool, end):
+    """Tells the router until when to leave the tool out (core.tool_unavailable); None: it answered, so it is back."""
+    path = state_dir() / "state" / "cli_limits.json"
+    try:
+        limits = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        if limits.get(tool) == end:
+            return
+        limits = {**{name: until for name, until in limits.items() if name != tool}, **({tool: end} if end else {})}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fresh = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        fresh.write_text(json.dumps(limits), encoding="utf-8")
+        os.replace(fresh, path)
+    except (OSError, ValueError, AttributeError):
+        pass  # only a hint: the answer matters more
 
 
 def run_cli(argv, stdin, env):
@@ -158,8 +200,14 @@ def main():
         print(f"cli-bridge: cannot start {exe_name}: {exc}", file=sys.stderr)
         return 2
     sys.stdout.buffer.write(out)
+    end = limit_end((out[-2000:] + err[-4000:]).decode("utf-8", "replace"), time.time()) if code else None
+    if end or not code:
+        note_limit(a.tool, end)
     if code:
         sys.stderr.buffer.write(err[-4000:])
+    if end:
+        print(f"\ncli-bridge: no {a.tool} quota left until {time.strftime('%Y-%m-%d %H:%M', time.localtime(end))}.", file=sys.stderr)
+        return 4
     return code
 
 

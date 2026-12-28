@@ -57,6 +57,7 @@ def isolated_machine(tmp_path_factory, monkeypatch):
     # the user's own config.json (e.g. hooks.transport = "http" after `daemon enable`) must not change a test
     from trirouter import core
     monkeypatch.setattr(core, "STATE_DIR", base / "state")
+    monkeypatch.setattr(core, "tool_unavailable", lambda tool: "")  # the other tools count as installed, as in the eval
     monkeypatch.setattr(core, "TIMEOUT_S", 30.0)  # a busy machine misses the real one; a test about it sets its own
     monkeypatch.setenv("TRIROUTER_HOME", str(base / "state"))  # the modules that look the folder up per call
     # generated agents and the skill catalog (the daily check refreshes them): never the real ~/.claude, ~/.codex,
