@@ -278,6 +278,27 @@ def read_json(path, default=None, encoding="utf-8", kind=None):
     return data if kind is None or isinstance(data, kind) else default
 
 
+def line_end(path):
+    """The line end a rewritten text file keeps; None, this system's own, for a new one."""
+    try:
+        raw = Path(path).read_bytes()
+    except OSError:
+        return None
+    return "\r\n" if b"\r\n" in raw else "\n" if b"\n" in raw else None
+
+
+def toml_error(text):
+    """Why `text` is not valid TOML, or None (always None on Python 3.10, which has no parser)."""
+    try:
+        import tomllib
+        tomllib.loads(text)
+    except ImportError:
+        return None
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
 def encodable(text):
     """False for a string with half a surrogate pair, which UTF-8 cannot hold."""
     try:

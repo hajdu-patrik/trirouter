@@ -80,6 +80,10 @@ change, what changed rather than how; dates are ISO 8601.
   (setuptools 77 or newer); the test extra needs pytest 9.
 
 ### Fixed
+- A pasted log of megabytes is routed about twice as fast, so its safety question is not lost on a busy machine.
+- The safety question also comes for payments, orders and messages that mention a local or test address.
+- An Antigravity request repeated after a very long turn gets its routing and safety question again.
+- Models downloaded from other people's Ollama namespaces and Hugging Face count as local.
 - `trirouter uninstall` also removes the generated worker agents, Codex's roles and the hook daemon.
 - Setup keeps what you wrote yourself: Codex MCP settings next to ours, your own Codex roles, Antigravity hooks and skill
   folders, links into `~/.skills` under another name, and Windows line ends.

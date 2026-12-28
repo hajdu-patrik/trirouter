@@ -65,6 +65,7 @@ def test_a_worker_needs_the_opus_alias_and_a_free_effort(extra, workers):
     ("kimi-k3", "kimi"), ("k3.2-flash", "kimi"), ("deepseek-v4-pro", "deepseek"), ("glm-5.4", "glm"),
     ("gpt-oss:20b", "local"), ("deepseek-r1:8b", "local"), ("glm-5.3:cloud", "glm"), ("qwen/qwen3-coder", "local"),
     ("openai/gpt-5.5", None), ("deepseek/deepseek-v4:free", "deepseek"), ("z-ai/glm-5.3:free", "glm"), ("moonshotai/kimi-k3:nitro", "kimi"),
+    ("huihui_ai/deepseek-r1-abliterated:8b", "local"), ("hf.co/unsloth/GLM-4.7-Flash-GGUF:Q4_K_M", "local"), ("hf.co/unsloth/GLM-4.7-GGUF", "local"),
 ])
 def test_codex_session_is_recognised_by_its_model(model, expected):
     found = vendors.from_codex_model(model)

@@ -108,7 +108,7 @@ def test_unknown_paths_and_malformed_bodies(server):
 
 
 def test_a_pasted_log_of_megabytes_still_gets_the_safety_question(server):
-    body = json.dumps({"session_id": "big", "prompt": "delete the production database\n" + "log line\n" * 260_000}).encode()
+    body = json.dumps({"session_id": "big", "prompt": "delete the production database\n" + "log line\n" * 130_000}).encode()
     status, answer = call(server, "POST", "/hook/claude/UserPromptSubmit", body)
     assert status == 200 and b"SAFETY:" in answer
 

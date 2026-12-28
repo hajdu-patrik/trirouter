@@ -25,7 +25,7 @@ jobs:
   browsers:
     # On the owner's machine while it is on, else on GitHub's runner: the machine keeps LOCAL_RUNNER_LEASE a few minutes ahead of GitHub's
     # run numbers. A run left waiting by a machine that went off: cancel it, the third attempt always goes to GitHub.
-    runs-on: ${{ github.run_attempt < 3 && github.run_id < fromJSON(vars.LOCAL_RUNNER_LEASE || '0') && 'razerblade16-local' || 'ubuntu-latest' }}
+    runs-on: ${{ github.run_attempt < 3 && github.run_id < fromJSON(vars.LOCAL_RUNNER_LEASE || '0') && 'local-linux' || 'ubuntu-latest' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

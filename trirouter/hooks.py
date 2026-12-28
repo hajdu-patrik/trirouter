@@ -9,7 +9,7 @@ import sys
 import time
 
 from . import __version__, core, platforms as P, queue_state, store, vendors
-from .secret import redact
+from .secret import redact, redact_head
 
 LOG_FILE = core.STATE_DIR / "logs" / "routing.jsonl"
 SUBAGENT_LOG = core.STATE_DIR / "logs" / "subagents.jsonl"
@@ -86,9 +86,10 @@ def _user_request(content):
 INTERRUPTED = "[Request interrupted by user"  # what Claude Code writes on Esc, as a user message
 
 
-@guarded(False)
-def _was_interrupted(path):
-    """The user pressed Esc on the turn before (Claude runs no Stop hook then); the new prompt may already follow it."""
+@guarded(None)
+def _interrupted_at(path):
+    """When the user pressed Esc on the turn before (Claude runs no Stop hook then), or None; the new prompt may already
+    follow it."""
     newer = 0
     for line in _transcript_tail(path) if path else []:
         try:
@@ -97,14 +98,23 @@ def _was_interrupted(path):
             continue
         kind = entry.get("type") if isinstance(entry, dict) else None
         if kind == "assistant" or newer > 1:
-            return False
+            return None
         if kind == "user" and isinstance(entry.get("message"), dict):
             content = entry["message"].get("content")
             texts = [content] if isinstance(content, str) else [part.get("text") for part in content or [] if isinstance(part, dict)]
             if any(isinstance(text, str) and text.startswith(INTERRUPTED) for text in texts):
-                return True
+                return _epoch(entry.get("timestamp"))
             newer += 1
-    return False
+    return None
+
+
+def _epoch(stamp):
+    """A transcript timestamp as seconds; now for one that is missing or odd."""
+    from datetime import datetime  # lazy: only after an Esc
+    try:
+        return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, ValueError):
+        return time.time()
 
 
 def _transcript_prompts(path):
@@ -147,11 +157,13 @@ def _first_time(turn_key):
     key, steps, newest = turn_key
 
     def mark(entry):
-        after = entry.get("after")  # the newest user step before the routed turn
-        ours = next((step for step in steps if after is not None and step > after), after)
-        first = after is None or newest > ours
+        after, ours = entry.get("after"), entry.get("step")  # the newest user step before the routed turn, and its own
+        if after is not None and ours is None:  # kept: a long turn pushes its own step out of the tail
+            ours = entry["step"] = next((step for step in steps if step > after), None)
+        first = after is None or newest > (after if ours is None else ours)
         if first:
-            entry["after"] = newest - 1 if steps and steps[-1] == newest else newest
+            shown = bool(steps) and steps[-1] == newest
+            entry.update(after=newest - 1 if shown else newest, step=newest if shown else None)
         return first
     return bool(SEEN.update(core.STATE_DIR, key, mark, missing={})[0])
 
@@ -302,8 +314,8 @@ def prompt_output(provider, hook_event_name, raw):
     cwd = _text(payload.get("cwd")) or (_text(workspaces[0]) if isinstance(workspaces, list) and workspaces else None) or ""
     private = core.is_private(prompt)
     queue = queue_state.on_submit(core.STATE_DIR, provider, _session_id(payload), cwd,
-                                  "" if private else redact(" ".join(prompt.split()))[:60], _transcript_path(payload),
-                                  cancelled=lambda: _was_interrupted(_transcript_path(payload)))
+                                  "" if private else redact_head(" ".join(prompt.split()), 60), _transcript_path(payload),
+                                  cancelled_at=lambda: _interrupted_at(_transcript_path(payload)))
     if not private:
         return render(route_and_log(prompt, provider, payload, cwd, queue), hook_event_name, provider)
     queue_text = queue_state.render(queue)  # #norouter / #privat: never sent to TypeSafe, only queue-protected
@@ -317,7 +329,7 @@ def route_and_log(prompt, provider, payload, cwd, queue):
     session_id = _session_id(payload)
     entry = {"ts": P.timestamp(), "provider": provider, "cwd": cwd,
              "sha": _short_hash(prompt), "session": _short_hash(session_id), "prompt_id": payload.get("prompt_id"),
-             "prompt": redact(prompt) if os.environ.get("ROUTER_LOG_PROMPTS") == "1" else redact(prompt)[:200]}
+             "prompt": redact(prompt) if os.environ.get("ROUTER_LOG_PROMPTS") == "1" else redact_head(prompt, 200)}
     try:
         vendor = session_vendor(provider, payload)
         # Codex reports the session's model, Claude's is recorded per session: a tier on that model stays in-session

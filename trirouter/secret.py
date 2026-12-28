@@ -53,6 +53,17 @@ def redact(text):
     return _LONG_TOKEN_RE.sub(_redact_long_token, text)
 
 
+HEAD_MARGIN = 8000  # longer than a private key
+
+
+def redact_head(text, n):
+    """The first n characters of redact(text) without reading a pasted log of megabytes; what is cut off is a whole
+    word, so half a secret is never left."""
+    if len(text) > n + HEAD_MARGIN:
+        text = text[:n + HEAD_MARGIN].rsplit(None, 1)[0]
+    return redact(text)[:n]
+
+
 def _dpapi(encrypt, data):
     """CryptProtectData / CryptUnprotectData for the current user; bytes in, bytes out. Raises OSError."""
     import ctypes

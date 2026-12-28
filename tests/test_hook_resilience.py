@@ -7,6 +7,7 @@ import stat
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -322,6 +323,18 @@ def test_the_prompt_after_esc_is_not_told_to_finish_the_cancelled_work(monkeypat
         run_main(monkeypatch, capsys, "UserPromptSubmit", payload)
         out = run_main(monkeypatch, capsys, "UserPromptSubmit", {**payload, "prompt": "no, do not use regexes, write a tokenizer"})
         assert ("QUEUE:" in out) is queued, count
+
+
+def test_a_request_sent_after_esc_stays_queued(monkeypatch, capsys, tmp_path):
+    """Its first answer is not in the transcript yet, so the Esc before it is still the last thing there."""
+    transcript = tmp_path / "t.jsonl"
+    payload = {**PAYLOAD, "transcript_path": str(transcript)}
+    stamp = (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat().replace("+00:00", "Z")
+    transcript.write_text("".join(json.dumps({"type": "user", "timestamp": stamp, "message": {"content": text}}) + "\n"
+                                  for text in ("[Request interrupted by user]", "write a tokenizer")), encoding="utf-8")
+    run_main(monkeypatch, capsys, "Stop", payload)
+    run_main(monkeypatch, capsys, "UserPromptSubmit", payload)
+    assert "QUEUE:" in run_main(monkeypatch, capsys, "UserPromptSubmit", {**payload, "prompt": "and write a parser for it too"})
 
 
 def test_a_session_whose_subagent_still_writes_is_not_silent(tmp_path):

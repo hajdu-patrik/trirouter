@@ -92,8 +92,9 @@ def clip(text):
     n = CLASSIFY_MAX_CHARS
     if len(text) <= 2 * n:
         return text
-    text = secret.redact(text)  # before the cut: half a secret is no longer recognised, and this text goes to JEV
-    return f"{text[:n]}\n...\n{text[-n:]}"
+    # masked before the cut: half a secret is no longer recognised, and this text goes to JEV
+    tail = text[-n - secret.HEAD_MARGIN:].split(None, 1)[-1]
+    return f"{secret.redact_head(text, n)}\n...\n{secret.redact(tail)[-n:]}"
 
 
 def language_of(prompt):
@@ -748,7 +749,7 @@ def ask_jev(prompt, questions):
         raise RuntimeError("the JEV endpoint must use https")
     if parts.hostname not in ALLOWED_JEV_HOSTS and os.environ.get("TRIROUTER_ALLOW_CUSTOM_JEV_URL") != "1":
         raise RuntimeError("untrusted JEV endpoint host (set TRIROUTER_ALLOW_CUSTOM_JEV_URL=1 to override)")
-    body = json.dumps({"state": secret.redact(prompt)[:MAX_STATE_CHARS], "model": model,
+    body = json.dumps({"state": secret.redact_head(prompt, MAX_STATE_CHARS), "model": model,
                        "questions": questions}).encode("utf-8")
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
 
@@ -1453,7 +1454,7 @@ def _route_answers(own, pasted, candidates, effort, models, fast, backend, pre_l
         return _mock_answers(own, candidates, effort, base=pre_local), None
     try:
         return classify(own, candidates, backend="local" if fast else backend, effort=effort, models=models,
-                        pasted=secret.redact(pasted)[:JEV_PASTED_CHARS]), None  # a secret cut in two is no longer recognised
+                        pasted=secret.redact_head(pasted, JEV_PASTED_CHARS)), None  # a secret cut in two is no longer recognised
     except Exception as exc:  # any JEV failure falls back to the local classifier
         return _mock_answers(own, candidates, effort, base=pre_local), secret.redact(f"{type(exc).__name__}: {exc}")[:200]
 

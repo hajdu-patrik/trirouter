@@ -119,7 +119,7 @@ def test_a_file_that_cannot_be_read_now_is_not_overwritten(tmp_path, monkeypatch
             raise PermissionError(13, "in use")
         return real(path, *a, **k)
     monkeypatch.setattr(Path, "read_text", held)
-    monkeypatch.setattr(store.P, "IS_WINDOWS", False)  # never answered from this process's own last write
+    monkeypatch.setattr(store, "_WRITTEN", {})  # Windows would answer from this process's own last write
     notes.put(tmp_path, "b", {"n": 2})
     notes.pop(tmp_path, "a")
     assert notes.get(tmp_path, "a") is None and notes.update(tmp_path, "c", lambda e: "ran", missing={})[0] == "ran"

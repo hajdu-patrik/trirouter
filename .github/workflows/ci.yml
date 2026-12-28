@@ -34,7 +34,7 @@ jobs:
   checks:
     # On the owner's machine while it is on, else on GitHub's runner: the machine keeps LOCAL_RUNNER_LEASE a few minutes ahead of GitHub's
     # run numbers. A run left waiting by a machine that went off: cancel it, the third attempt always goes to GitHub.
-    runs-on: &linux ${{ github.run_attempt < 3 && github.run_id < fromJSON(vars.LOCAL_RUNNER_LEASE || '0') && 'razerblade16-local' || 'ubuntu-latest' }}
+    runs-on: &linux ${{ github.run_attempt < 3 && github.run_id < fromJSON(vars.LOCAL_RUNNER_LEASE || '0') && 'local-linux' || 'ubuntu-latest' }}
     timeout-minutes: 60
     outputs:
       e2e: ${{ steps.changes.outputs.e2e }}
@@ -86,7 +86,7 @@ jobs:
           - *linux
           - macos-latest
           # Not for a fork's pull request: Windows jobs run without a virtual machine around them.
-          - "${{ !github.event.pull_request.head.repo.fork && github.run_attempt < 3 && github.run_id < fromJSON(vars.LOCAL_RUNNER_LEASE || '0') && 'razerblade16-windows' || 'windows-latest' }}"
+          - "${{ !github.event.pull_request.head.repo.fork && github.run_attempt < 3 && github.run_id < fromJSON(vars.LOCAL_RUNNER_LEASE || '0') && 'local-windows' || 'windows-latest' }}"
         python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60

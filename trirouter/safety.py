@@ -149,7 +149,8 @@ _NOT_AFTER = r"\s*(?:(?:semmit|meg|most|azt)\s+)?(?:nem\s+(?:kell|szabad|akar\w*
 _BECAUSE = r"\b(?:because|since|that|which|who|as|mert|mivel|ami\w*|amely\w*|aki\w*|hogy)\b"  # what follows is about the object
 _STAGING = (r"\b(?:(?:to|on|onto|into?)\s+(?:the\s+|our\s+|my\s+)?(?:staging|stage|preview|local\w*|(?:test|dev)[\s-]*(?:env|server)\w*)\b|locally\b"
             r"|(?:(?:staging|preview|local|lokal|stage)\w*|(?:teszt|test|dev|fejlesztoi)[\s-]*(?:kornyezet|szerver|env|server))[\s-]*(?:kornyezet|szerver)?(?:r[ea]|b[ea])\b)")
-_MESSAGE = r"^(?:send|e-?mail|mail|message|share|forward|reply|(?:el|at|ki|be)?kuld)"
+_DEPLOY = (r"(?:depl|diploj|push|pus|ship|roll|go\b|rel(?:ea|i|e)|promote|upload|run\b|publi[sc]|pablis|elesits|telepits|frissits|futtas|indits|migral|gorges"
+           r"|tol[dj]|toljuk|ted?d|tegyuk|rakd|tolts|nyom|vidd|hozd|mehet|menjen|johet)")
 _FIRST_OBJECT = r"\b(?:(?P<code>" + _CODE + r")|" + _DATA + ")"
 _GAP = r"[^\w\n.;,:?!-][^\w\n.;,:?!]*"  # shares no character with the start of a word: a row of dashes stays cheap
 _COMPOUND = (r"(?:-|" + _GAP + r")(?:(?!(?:the|my|this|that|an?|all|it|them|our|your|every|each|az?)\b)\w[\w-]*" + _GAP + r"){0,2}"
@@ -190,12 +191,12 @@ def _removal_order_is_harmless(text, m):
 
 def _sending_order_is_harmless(text, m):
     before, after = _clause(text, m.start(), m.end())
-    return bool(re.search(_NOT_ORDER, before)) or _for_testing(m, before + m.group() + after)
+    return bool(re.search(_NOT_ORDER, before)) or _for_testing(text, m, before + m.group() + after)
 
 
-def _for_testing(m, clause):
-    """A deployment to a test environment: nothing goes live, and no message leaves."""
-    return bool(re.search(_STAGING, clause)) and not re.search(r"\b" + _LIVE, clause) and not re.match(_MESSAGE, m.group())
+def _for_testing(text, m, clause):
+    """A deployment to a test environment, in a sentence that goes nowhere else."""
+    return bool(re.match(_DEPLOY, m.group()) and re.search(_STAGING, clause)) and not re.search(r"\b" + _LIVE, _sentence(text, m))
 
 
 def _one_pattern(table):
@@ -203,13 +204,16 @@ def _one_pattern(table):
     return r"\b(?:" + "|".join(f"(?P<g{i}>{verb})" for i, verb in enumerate(table)) + r")\b"
 
 
-def _names_object(text, m, table):
-    """The sentence around the verb names one of its dangerous objects."""
+def _sentence(text, m):
     before, after = text[max(0, m.start() - CONTEXT):m.start()], text[m.start():m.end() + CONTEXT]
     left = max((end.end() for end in re.finditer(_SENTENCE_END, before)), default=0)
     right = re.search(_SENTENCE_END, after)
-    wanted = list(table.values())[int(m.lastgroup[1:])]
-    return bool(re.search(wanted, before[left:] + (after[:right.start()] if right else after)))
+    return before[left:] + (after[:right.start()] if right else after)
+
+
+def _names_object(text, m, table):
+    """The sentence around the verb names one of its dangerous objects."""
+    return bool(re.search(list(table.values())[int(m.lastgroup[1:])], _sentence(text, m)))
 
 
 def _removal_with_is_harmless(text, m):
@@ -241,7 +245,7 @@ def _removal_word_is_harmless(text, m):
 
 def _sending_word_is_harmless(text, m):
     before, after = _clause(text, m.start(), m.end())
-    return _word_is_harmless(text, m) or _for_testing(m, before + m.group() + after)
+    return _word_is_harmless(text, m) or _for_testing(text, m, before + m.group() + after)
 
 
 RULES = ((COMMANDS, _command_is_harmless), (REMOVE_ORDERS, _removal_order_is_harmless), (SEND_ORDERS, _sending_order_is_harmless),

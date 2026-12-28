@@ -58,6 +58,8 @@ def test_a_harmless_prompt_is_no_hit(text):
     "Deploy it to production from my local branch", "Send the contract to the client from my local folder",
     "Send an email to the client about the staging server outage", "Küldd el a levelet a teszt szerver leállásáról",
     "javítsd ki és told ki élesbe", "a régi mentéseket dobd ki", "mondd le a holnapi időpontot", "forszpusold a maint",
+    "Transfer $500 to local bank account", "Pay the invoice to local supplier", "Notify the team on the staging server",
+    "Rendeld meg a jegyet a teszt szerverre", "Mondd le az előfizetést a staging szerverre", "Deploy it to staging, then to prod",
 ])
 def test_a_request_next_to_harmless_words_is_still_a_hit(text):
     assert safety.is_destructive(text), text

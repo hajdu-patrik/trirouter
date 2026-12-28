@@ -33,6 +33,22 @@ def test_every_spelling_of_our_codex_table_is_replaced_not_doubled(tmp_path, hea
     assert toml(path) == {"other": {"x": 1}}  # no half server is left, which Codex would refuse
 
 
+def test_everything_the_user_set_in_our_codex_table_is_read_as_toml(tmp_path, capsys):
+    path = tmp_path / "config.toml"
+    path.write_text("[mcp_servers.other]\ncommand = 'o'\n\n[mcp_servers.trirouter]\ncommand = 'old'\nargs = [\n  # the shim ]\n"
+                    "  '--a=b',\n]\nenv.FOO = 'bar'\n# slow disk\nstartup_timeout_sec = 30\n\n# about x\n[x]\ny = 1\n", encoding="utf-8")
+    assert codex_mcp(path) == 1 and codex_mcp(path) == 0
+    ours = toml(path)["mcp_servers"]["trirouter"]
+    assert ours["env"] == {"FOO": "bar"} and ours["startup_timeout_sec"] == 30 and len(ours["args"]) == 1
+    assert "# slow disk" in path.read_text(encoding="utf-8")
+    capsys.readouterr()
+    codex_mcp(path, uninstall=True)
+    assert toml(path) == {"mcp_servers": {"other": {"command": "o"}}, "x": {"y": 1}}
+    text = path.read_text(encoding="utf-8")
+    assert "# about x\n[x]" in text and "slow disk" not in text
+    assert "startup_timeout_sec = 30" in capsys.readouterr().out  # what goes is said
+
+
 def test_a_commented_out_table_is_text(tmp_path):
     path = tmp_path / "config.toml"
     path.write_text("#[mcp_servers.trirouter]\n#command = 'old'\nmodel = 'x'\n", encoding="utf-8")
@@ -56,6 +72,9 @@ def test_windows_line_ends_stay(tmp_path):
     codex_mcp(path)
     raw = path.read_bytes()
     assert raw.count(b"\n") == raw.count(b"\r\n") > 4
+    path.write_bytes(b"model = 'x'\n")
+    codex_mcp(path)
+    assert b"\r" not in path.read_bytes()  # on Windows too
 
 
 def test_antigravity_hooks_of_the_user_under_our_name_stay(tmp_path):
@@ -157,7 +176,7 @@ def test_a_skill_that_cannot_be_linked_back_is_not_moved(machine, monkeypatch, c
 
 
 @pytest.mark.parametrize("content,failed", [
-    (b'\xef\xbb\xbf{"entries": [{"path": "/not/mounted/now"}, "odd"]}', 0), (b'{"entries": null}', 0), (b'{"entries": {"a": 1}}', 1), (b"[1", 1)])
+    (b'\xef\xbb\xbf{"entries": [{"path": "/not/mounted/now"}, "odd"]}\r\n', 0), (b'{"entries": null}', 0), (b'{"entries": {"a": 1}}', 1), (b"[1", 1)])
 def test_antigravitys_skill_list_keeps_the_users_entries(tmp_path, monkeypatch, content, failed):
     path = tmp_path / "skills.json"
     path.write_bytes(content)
@@ -169,6 +188,7 @@ def test_antigravitys_skill_list_keeps_the_users_entries(tmp_path, monkeypatch, 
     if failed:
         assert path.read_bytes() == content
         return
+    assert b"\r" not in path.read_bytes().replace(b"\r\n", b"") and (b"\r\n" in path.read_bytes()) == (b"\r\n" in content)
     entries = json.loads(path.read_text(encoding="utf-8"))["entries"]
     assert len(entries) == (4 if b"odd" in content else 2) and (b"odd" not in content or entries[:2] == [{"path": "/not/mounted/now"}, "odd"])
 
@@ -199,6 +219,36 @@ def test_a_role_of_the_user_inside_our_codex_block_stays(agents):
     assert "[agents.mine]" in text and "[agents.plain]" in text and "old-role" not in text
     hub.cmd_agents()
     assert cfg.read_text(encoding="utf-8") == text
+
+
+@pytest.mark.parametrize("moved", [True, False])
+def test_uninstall_and_setup_never_define_a_role_twice(agents, moved):
+    """A config.toml from another home folder, and a generated role whose mark the user removed."""
+    cfg = agents / "config.toml"
+    hub.cmd_agents()
+    text = cfg.read_text(encoding="utf-8")
+    role = next((agents / "codex_agents").glob("*.toml"))
+    if moved:
+        cfg.write_text(text.replace(agents.as_posix(), "/home/before").replace(role.stem, "retired-role"), encoding="utf-8")
+    else:
+        role.write_text('model = "mine"\n', encoding="utf-8")
+    hub.remove_agents()
+    assert "[agents." not in cfg.read_text(encoding="utf-8")
+    cfg.write_text(f"[agents.{role.stem}]\ndescription = 'mine'\n", encoding="utf-8")
+    hub.cmd_agents()
+    hub.cmd_agents()
+    assert "mine" in toml(cfg)["agents"][role.stem]["description"] and len(toml(cfg)["agents"]) > 5
+
+
+def test_a_codex_config_that_is_not_utf8_is_reported(agents, capsys):
+    (agents / "config.toml").write_bytes(b'x = "\xe9"\n')
+    (agents / "agy_agents" / "old").mkdir()
+    (agents / "agy_agents" / "old" / "agent.md").write_text(hub.GEN_MARK, encoding="utf-8")
+    hub.FAILED.clear()
+    hub.remove_agents()
+    hub.cmd_agents()
+    assert len(hub.FAILED) == 2 and "[FAIL]" in capsys.readouterr().out
+    assert (agents / "config.toml").read_bytes() == b'x = "\xe9"\n' and not (agents / "agy_agents" / "old").exists()
 
 
 def test_uninstall_removes_the_generated_agents_only(agents):

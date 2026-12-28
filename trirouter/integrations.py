@@ -68,8 +68,7 @@ class Writer:
         self.changes += 1
         print(("[DO]  " if self.apply else "[DRY] ") + f"{label}: {'update' if old is not None else 'create'} {path}")
         if self.apply:
-            crlf = old is not None and b"\r\n" in path.read_bytes()
-            P.write_backed_up(path, content, newline="\r\n" if crlf else None)
+            P.write_backed_up(path, content, newline=P.line_end(path))
 
     def up_to_date(self, label):
         if not self.quiet:
@@ -417,14 +416,9 @@ def _read_toml(path):
 
 
 def _write_toml(w, path, new, label):
-    """Refuses a result TOML cannot hold, such as a server the user wrote in another form (Python 3.10 has no parser)."""
-    try:
-        import tomllib
-        tomllib.loads(new)
-    except ImportError:
-        pass
-    except ValueError as exc:
-        raise BadConfig(f"{path}: {label} cannot be written next to what it holds ({exc}) - fix it, then re-run") from exc
+    """Refuses a result TOML cannot hold, such as a server the user wrote in another form."""
+    if error := P.toml_error(new):
+        raise BadConfig(f"{path}: {label} cannot be written next to what it holds ({error}) - fix it, then re-run")
     w.write(path, new, label)
 
 
@@ -484,36 +478,62 @@ def _toml_name(name):
     return rf"""[ \t]*(?:{name}|"{name}"|'{name}')[ \t]*"""
 
 
-# Our [mcp_servers.trirouter] or a table below it. It ends at the next table or comment line: our agents block starts
-# with a comment.
-_CODEX_MCP_RE = re.compile(rf"(?m)^[ \t]*\[{_toml_name('mcp_servers')}\.{_toml_name(MCP_NAME)}(\.[^\]\n]*)?\][ \t]*(?:#.*)?\n?"
-                           r"((?:\n|[ \t]*[^\[#\s].*(?:\n|\Z))*)")
-_CODEX_MCP_KEY_RE = re.compile(r"(?m)^(?=[ \t]*[\w\"'-]+[ \t]*=)")
+# The header of our [mcp_servers.trirouter] or of a table below it, group 1: `.tools.route_prompt`
+_CODEX_MCP_RE = re.compile(rf"(?m)^[ \t]*\[{_toml_name('mcp_servers')}\.{_toml_name(MCP_NAME)}(\.[^\]\n]*)?\][ \t]*(?:#.*)?\n?")
+_CODEX_OWN_KEY_RE = re.compile(r"""[ \t]*["']?(?:command|args)["']?[ \t]*=""")
+_TOML_HEADER_RE = re.compile(r"[ \t]*\[")
+_TOML_TOKEN_RE = re.compile(r'''"""[\s\S]*?"""|\'{3}[\s\S]*?\'{3}|"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|#[^\n]*|[^"'#\[\]{}\n]+|[\s\S]''')
 
 
-def _codex_mcp_block(old_body):
+def _toml_body(text, pos):
+    """The lines of the table whose header ends at `pos`, a value over several lines as one. Blank and comment lines
+    after the last key are not part of it: our agents block starts with one."""
+    lines = []
+    while pos < len(text) and not _TOML_HEADER_RE.match(text, pos):
+        end, depth = pos, 0
+        for token in _TOML_TOKEN_RE.finditer(text, pos):
+            end = token.end()
+            depth += token.group() in ("[", "{")
+            depth -= token.group() in ("]", "}")
+            if token.group() == "\n" and depth <= 0:
+                break
+        lines.append(text[pos:end])
+        pos = end
+    while lines and (not lines[-1].strip() or lines[-1].lstrip().startswith("#")):
+        lines.pop()
+    return lines
+
+
+def _codex_mcp_block(own_lines=()):
     """Our table; what the user set in it (`enabled`, `startup_timeout_sec`) stays."""
-    keys = [k.strip() for k in _CODEX_MCP_KEY_RE.split(old_body) if k.strip()]
-    keys = [k for k in keys if not re.match(r"(?:command|args)[ \t]*=", k)]
     return "\n".join([f"[mcp_servers.{MCP_NAME}]", f"command = {json.dumps(fwd(P.python_exe_windowless()))}",
-                      f"args = [{json.dumps(fwd(SHIM_MCP))}]", *keys]) + "\n\n"
+                      f"args = [{json.dumps(fwd(SHIM_MCP))}]", *own_lines]) + "\n\n"
 
 
 def codex_mcp(path, w, uninstall=False):
     text = _read_toml(path)
-    seen = []
-
-    def replace(m):
+    out, pos, found, own = [], 0, False, []
+    for m in _CODEX_MCP_RE.finditer(text):
+        if m.start() < pos:
+            continue
+        lines = _toml_body(text, m.end())
+        end = m.end() + sum(map(len, lines))
+        if m.group(1) and not uninstall:  # a table of the user's below ours, e.g. a tool's approval mode
+            continue
+        out.append(text[pos:m.start()])
+        extra = [line.rstrip("\n") for line in lines if line.strip() and not _CODEX_OWN_KEY_RE.match(line)]
         if uninstall:
-            return ""
-        if m.group(1):  # a table of the user's below ours, e.g. a tool's approval mode
-            return m.group(0)
-        seen.append(1)
-        return _codex_mcp_block(m.group(2)) if len(seen) == 1 else ""
-    new = _CODEX_MCP_RE.sub(replace, text)
-    if not seen and not uninstall:
-        new = (text.rstrip("\n") + "\n\n" if text.strip() else "") + _codex_mcp_block("")
+            own += [m.group(1)[1:]] if m.group(1) else extra
+        elif not found:
+            out.append(_codex_mcp_block(extra))
+        found = True
+        pos = end + len(text[end:]) - len(text[end:].lstrip("\n"))
+    new = "".join(out) + text[pos:]
+    if not found and not uninstall:
+        new = (text.rstrip("\n") + "\n\n" if text.strip() else "") + _codex_mcp_block()
     _write_toml(w, path, new, "codex MCP")
+    if own:
+        print(f"[!!]  codex MCP: your own settings of this server go too: {'; '.join(own)}")
 
 
 def claude_desktop_mcp(w, uninstall=False):

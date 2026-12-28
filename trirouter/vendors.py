@@ -10,6 +10,7 @@ OPUS_VAR = "ANTHROPIC_DEFAULT_OPUS_MODEL"  # unset, a worker asks the vendor for
 MODEL_VARS = ("ANTHROPIC_MODEL", OPUS_VAR, "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL")
 LOCAL_PORTS = (11434, 1234)  # Ollama, LM Studio
 CLOUD_TAG = re.compile(r"[:-]cloud$")  # Ollama forwards such a model to its cloud
+OPENROUTER_TAG = re.compile(r"/[^:]+:(?:free|nitro|floor|thinking|online|extended|exacto|beta)$")  # no Ollama tag
 OPENAI_MODEL = re.compile(r"(?!gpt-oss)(gpt-|codex|o\d)[^:/]*$")
 
 
@@ -73,9 +74,7 @@ def from_codex_model(model):
     name = (model or "").strip().lower()
     if not name or OPENAI_MODEL.match(name.removeprefix("openai/").partition(":")[0] if "/" in name else name):
         return None
-    if "/" in name and (hosted := _by_model(name)):  # OpenRouter's `z-ai/glm-5.3:free`: its tag is no Ollama tag
-        return {"name": hosted, "workers": False}
-    if ":" in name and not CLOUD_TAG.search(name):
+    if (":" in name and not CLOUD_TAG.search(name) and not OPENROUTER_TAG.search(name)) or name.startswith(("hf.co/", "huggingface.co/")):
         return {"name": "local", "workers": False}
     return {"name": _by_model(name) or "local", "workers": False}
 

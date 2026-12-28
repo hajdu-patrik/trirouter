@@ -246,7 +246,7 @@ def _register_hub_with_antigravity():
     if new_entries != entries:
         cfg["entries"] = new_entries
         act(f"{AGY_SKILLS_JSON}: entries -> {new_entries}",
-            lambda: P.write_backed_up(AGY_SKILLS_JSON, json.dumps(cfg, indent=2) + "\n"))
+            lambda: P.write_backed_up(AGY_SKILLS_JSON, json.dumps(cfg, indent=2) + "\n", newline=P.line_end(AGY_SKILLS_JSON)))
 
 
 _TEMPLATE_FRONTMATTER = re.compile(r"---[ \t]*\n(.*?)\n---[ \t]*\n", re.S)
@@ -372,6 +372,12 @@ def _write_claude_agents(plan):
 
 
 def _write_codex_agents(plan):
+    found = _codex_config_without_roles({a[1] for a in plan})
+    if not found:
+        return
+    cfg, before, after = found
+    taken = {name for t in _TABLE_START.split(before + after) if (name := _role_name(t))}  # TOML allows a table once
+    plan = [a for a in plan if a[1] not in taken]
     block = [TOML_BEGIN]
     for _, name, model, effort, desc, body in plan:
         path = CODEX_AGENTS / f"{name}.toml"
@@ -379,57 +385,71 @@ def _write_codex_agents(plan):
                                 f"developer_instructions = {json.dumps(body)}\n")
         block += [f"[agents.{name}]", f"description = {json.dumps(desc)}",
                   f"config_file = {json.dumps(str(path).replace(chr(92), '/'))}", ""]
-    block.append(TOML_END)
-    _set_codex_roles({a[1] for a in plan}, "\n".join(block) + "\n")
-
-
-def _set_codex_roles(names, block):
-    """Codex's role files and the [agents.*] block for exactly these names; an empty block removes it."""
-    cfg = CODEX_CONFIG.read_text(encoding="utf-8") if CODEX_CONFIG.exists() else ""
-    new_cfg = _with_agents_block(cfg, block, names)  # first: it tells the user's roles from ours by their files
+    names = {a[1] for a in plan} | taken
     _remove_stale(CODEX_AGENTS, "*.toml", names, "codex role")
-    if new_cfg != cfg:
-        crlf = b"\r\n" in CODEX_CONFIG.read_bytes() if cfg else False
-        act(f"{CODEX_CONFIG}: {'update' if block else 'remove'} [agents.*] block ({len(names)} roles)",
-            lambda: P.write_backed_up(CODEX_CONFIG, new_cfg, newline="\r\n" if crlf else None))
+    new_cfg = before + ("" if not before or before.endswith("\n\n") else "\n" if before.endswith("\n") else "\n\n")
+    new_cfg += "\n".join([*block, TOML_END]) + "\n" + after
+    _write_codex_config(cfg, new_cfg, f"update [agents.*] block ({len(plan)} roles)")
 
 
-_ROLE_RE = re.compile(r"""\[agents\.["']?([^\]"'.]+)""")
+def _write_codex_config(cfg, new_cfg, what):
+    if new_cfg == cfg:
+        return
+    if error := P.toml_error(new_cfg):
+        fail(f"{CODEX_CONFIG}: the worker agents cannot be written next to what it holds ({error}) - fix it, then re-run")
+        return
+    act(f"{CODEX_CONFIG}: {what}", lambda: P.write_backed_up(CODEX_CONFIG, new_cfg, newline=P.line_end(CODEX_CONFIG)))
+
+
+_TABLE_START = re.compile(r"(?m)^(?=\[)")
+_ROLE_RE = re.compile(r"""\[agents\.["']?([^\]"'.]+)["']?\]""")
 _ROLE_FILE_RE = re.compile(r"""(?m)^[ \t]*config_file[ \t]*=[ \t]*["'](.+?)["']""")
 
 
+def _role_name(table):
+    m = _ROLE_RE.match(table)
+    return m.group(1) if m else None
+
+
 def _is_our_role(table, names):
-    """A [agents.*] table we wrote: a planned name, or a role file of ours (a generated one, or one already removed)."""
-    role = _ROLE_RE.match(table)
-    if not role:
-        return False
-    path = _ROLE_FILE_RE.search(table)
-    if role.group(1) in names or not path:
-        return role.group(1) in names
+    """A [agents.*] table of our block that we wrote: a planned name, or a role file that is generated or gone (also one
+    of a home folder that was moved)."""
+    name, path = _role_name(table), _ROLE_FILE_RE.search(table)
+    if not name or name in names or not path:
+        return name in names
     path = Path(path.group(1))
-    if path.name != f"{role.group(1)}.toml" or _norm_parts(path.parent) != _norm_parts(CODEX_AGENTS):
+    if path.name != f"{name}.toml" or path.parent.name != CODEX_AGENTS.name:
         return False
     return not path.exists() or GEN_MARK in path.read_text(encoding="utf-8", errors="replace")
 
 
-def _with_agents_block(cfg, new_block, names=()):
+def _codex_config_without_roles(names):
+    """(config.toml, its text before our [agents.*] block, the text after it), or None when it cannot be read. Codex
+    appends its own tables (e.g. [hooks.state] = the user's hook trust) at the end of the file, which can land inside the
+    block, as can a role of the user's: they go to the end."""
+    try:
+        cfg = CODEX_CONFIG.read_text(encoding="utf-8") if CODEX_CONFIG.exists() else ""
+    except (OSError, UnicodeDecodeError) as exc:
+        fail(f"{CODEX_CONFIG} is not readable as UTF-8 ({type(exc).__name__}) - fix it, then re-run")
+        return None
     # match the marker by its stable prefix: older versions wrote a different hint after it
-    pattern = re.compile(r"# >>> trirouter agents[^\n]*\n.*?" + re.escape(TOML_END) + r"\n?", re.S)
-    old = pattern.search(cfg)
+    old = re.search(r"# >>> trirouter agents[^\n]*\n[\s\S]*?" + re.escape(TOML_END) + r"\n?", cfg)
     if not old:
-        return cfg.rstrip("\n") + "\n\n" + new_block if new_block else cfg
-    # Codex appends its own tables (e.g. [hooks.state] = the user's hook trust) at the end of the
-    # file, which can land INSIDE our block, as can a role of the user's: re-emitted after it.
-    tables = re.split(r"(?m)^(?=\[)", old.group(0).replace(TOML_END, ""))
+        return cfg, cfg.rstrip("\n") + "\n" if cfg.strip() else "", ""
+    tables = _TABLE_START.split(old.group(0).replace(TOML_END, ""))
     foreign = "".join(t for t in tables if t.startswith("[") and not _is_our_role(t, names)).strip("\n")
-    new_cfg = cfg[:old.start()] + new_block + cfg[old.end():]
-    return new_cfg.rstrip("\n") + "\n\n" + foreign + "\n" if foreign else new_cfg
+    after = cfg[old.end():]
+    return cfg, cfg[:old.start()], after.rstrip("\n") + "\n\n" + foreign + "\n" if foreign else after
 
 
 def remove_agents():
     """Uninstall: every generated worker agent and Codex's block of roles."""
     _remove_stale(CLAUDE_AGENTS, "*.md", (), "agent")
-    _set_codex_roles((), "")
+    if found := _codex_config_without_roles({a[1] for a in planned_agents() if a[0] == "codex"}):
+        cfg, before, after = found
+        if TOML_END in cfg:
+            _write_codex_config(cfg, before.rstrip("\n") + "\n" + after if before.strip() else after.lstrip("\n"), "remove the [agents.*] block")
+        _remove_stale(CODEX_AGENTS, "*.toml", (), "codex role")
     _remove_stale(AGY_AGENTS, "*/agent.md", (), "antigravity agent",
                   name_of=lambda f: f.parent.name, remove=_remove_agent_folder)
 

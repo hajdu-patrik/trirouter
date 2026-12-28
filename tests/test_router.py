@@ -380,6 +380,23 @@ def test_hook_antigravity_routes_last_user_input_before_the_transcript_has_it(mo
     assert call() is not None and call() is None  # again, before the transcript has it
 
 
+def test_the_same_antigravity_prompt_after_a_long_turn_is_routed_again(monkeypatch, capsys, tmp_path):
+    """The first one has left the tail that is read: the second is still new, and gets its safety question."""
+    tr = tmp_path / "transcript.jsonl"
+    said = [json.dumps({"step_index": i, "type": "USER_INPUT", "content": "delete the old backups"}) + "\n" for i in (3, 20)]
+    payload = {"conversationId": "c", "transcriptPath": str(tr), "lastUserInput": "delete the old backups"}
+
+    def call():
+        return run(monkeypatch, capsys, "antigravity", "PreInvocation", payload)
+    tr.write_text(said[0], encoding="utf-8")
+    assert call() is not None and call() is None
+    output = json.dumps({"step_index": 4, "type": "TOOL_OUTPUT", "content": "x" * 300_000}) + "\n"
+    tr.write_text(said[0] + output, encoding="utf-8")
+    assert call() is None
+    tr.write_text(said[0] + output + said[1], encoding="utf-8")
+    assert "SAFETY" in call()["injectSteps"][0]["ephemeralMessage"] and call() is None
+
+
 def test_hook_antigravity_leaves_subagents_alone(monkeypatch, capsys, tmp_path):
     tr = tmp_path / "transcript.jsonl"
     tr.write_text(json.dumps({"step_index": 0, "type": "USER_INPUT", "content": "Write pytest tests"}) + "\n", encoding="utf-8")

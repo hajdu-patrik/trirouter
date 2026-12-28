@@ -661,7 +661,7 @@ def forget_connections(cfg):
 
 def run_uninstall():
     failed = integrations.install(ALL, apply=not DRY, uninstall=True).failed
-    hub.APPLY = not DRY
+    hub.APPLY, hub.PROVIDERS = not DRY, ALL
     hub.FAILED.clear()
     hub.remove_agents()
     failed += len(hub.FAILED)

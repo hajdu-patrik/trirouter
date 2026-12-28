@@ -49,10 +49,10 @@ def _prune(data, now, key, transcript):
     return fresh
 
 
-def on_submit(state_dir, provider, session_id, cwd, summary, transcript=None, cancelled=lambda: False):
+def on_submit(state_dir, provider, session_id, cwd, summary, transcript=None, cancelled_at=lambda: None):
     """{"ahead": unfinished entries of this session, "others": other sessions in the same folder}. `transcript` is
-    stored with the entry, so other sessions can tell a silent session from a working one; cancelled(): the user
-    stopped this session's earlier work."""
+    stored with the entry, so other sessions can tell a silent session from a working one; cancelled_at(): when the
+    user last stopped this session's work, or None."""
     if not session_id:
         return {"ahead": [], "others": []}
     path = INFLIGHT.path(state_dir)
@@ -62,8 +62,8 @@ def on_submit(state_dir, provider, session_id, cwd, summary, transcript=None, ca
     with INFLIGHT.lock(path) as lock:
         loaded = store.load(path)
         data = _prune(loaded or {}, now, key, transcript)
-        if key in data and cancelled():
-            del data[key]
+        if key in data and (stopped := cancelled_at()):
+            data[key] = [e for e in data[key] if e.get("ts", 0) > stopped]
         ahead = list(data.get(key, []))
         others = [e for k, v in data.items() if k != key for e in v[:1] if norm_cwd and e.get("cwd") == norm_cwd]
         entry = {"ts": now, "cwd": norm_cwd, "summary": summary, "provider": provider}
