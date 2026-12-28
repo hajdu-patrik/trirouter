@@ -176,7 +176,7 @@ def test_a_skill_that_cannot_be_linked_back_is_not_moved(machine, monkeypatch, c
 
 
 @pytest.mark.parametrize("content,failed", [
-    (b'\xef\xbb\xbf{"entries": [{"path": "/not/mounted/now"}, "odd"]}\r\n', 0), (b'{"entries": null}', 0), (b'{"entries": {"a": 1}}', 1), (b"[1", 1)])
+    (b'\xef\xbb\xbf{"entries": [{"path": "/not/mounted/now"}, "odd"]}\r\n', 0), (b'{"entries": null}\n', 0), (b'{"entries": {"a": 1}}', 1), (b"[1", 1)])
 def test_antigravitys_skill_list_keeps_the_users_entries(tmp_path, monkeypatch, content, failed):
     path = tmp_path / "skills.json"
     path.write_bytes(content)

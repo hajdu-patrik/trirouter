@@ -279,7 +279,7 @@ def read_json(path, default=None, encoding="utf-8", kind=None):
 
 
 def line_end(path):
-    """The line end a rewritten text file keeps; None, this system's own, for a new one."""
+    """The line end a rewritten text file keeps; None, this system's own, for a new one or a single line without any."""
     try:
         raw = Path(path).read_bytes()
     except OSError:
