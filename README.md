@@ -21,7 +21,9 @@ finish that work first, never stop or overwrite it. Decisions come from **JEV (T
 TypeSafe token or an OpenRouter key; without one a built-in local classifier decides, so everything works out
 of the box.
 
-## Quick start
+---
+
+## 🚀 Quick start
 
 Requirements: Python 3.10+ and at least one of [Claude Code](https://code.claude.com/docs/en/quickstart),
 [Codex CLI](https://developers.openai.com/codex) or [Antigravity CLI](https://antigravity.google/docs/cli/install/).
@@ -57,7 +59,9 @@ One-time steps: Codex runs a new hook only after you trust it (`codex` → `/hoo
 (no hooks there) restart the app and add to *Settings → Profile → Personal preferences*: *"Before answering any new
 request, call the trirouter route_prompt tool with my message and follow its instructions."*
 
-## How it works
+---
+
+## 🏗️ How it works
 
 ```
 prompt ─► hook / MCP tool ─► trirouter/core.route()
@@ -108,7 +112,9 @@ deleted after 3 days; `trirouter quarantine` lists and restores them). Static an
 too (7 of the 19 `anthropics/skills`), hence the question; `--allow-skill` and `--accept-flagged` remember your
 answer. `"skillscan": {"strict": true}` in `config.json` also blocks every skill that was not scanned. `--catalog-only=gke-*` keeps rarely used skills out of every session while the router still finds them.
 
-## Configuration
+---
+
+## 🔧 Configuration
 
 | Setting | Where |
 | --- | --- |
@@ -132,14 +138,18 @@ The other knobs (`ROUTER_MIN_CONFIDENCE`, `ROUTER_QUEUE_TTL_MIN`, `ROUTER_QUEUE_
 `JEV_MODEL`, `JEV_OPENROUTER_URL`, `JEV_OPENROUTER_MODEL`) are read at the top of `core.py` and `queue_state.py`. An API
 address outside TypeSafe, OpenRouter and this computer also needs `TRIROUTER_ALLOW_CUSTOM_JEV_URL=1`.
 
-## Guides
+---
+
+## 📚 Guides
 
 * **[docs/cli.md](docs/cli.md)** – every command, flag and example (generated from `trirouter/manual.py`).
 * **[docs/remote-access.md](docs/remote-access.md)** – control your computer from a phone: one machine name, the
   connection opens at logon, sessions start when you open one.
 * **[docs/speech-to-text.md](docs/speech-to-text.md)** – offline dictation into any app, phone dictation.
 
-## Development
+---
+
+## 🧪 Development
 
 ```
 trirouter/        the package: core.py (router), hooks.py, cli.py + manual.py, hub.py (skills, agents), ...
@@ -155,7 +165,9 @@ python -m trirouter sync --pre-commit   # = pyflakes + pytest + the routing eval
 Conventions, module notes and the tool facts that were verified live: [CLAUDE.md](CLAUDE.md),
 [trirouter/CLAUDE.md](trirouter/CLAUDE.md), [tests/CLAUDE.md](tests/CLAUDE.md). Release history: [CHANGELOG.md](CHANGELOG.md).
 
-## Limitations
+---
+
+## ⚠️ Limitations
 
 * Hooks cannot switch the running model; Antigravity agents pin a tier, not an effort, so its model choice is advisory.
 * Claude desktop *Chat/Cowork* is covered by the MCP tool only when the personal-preferences sentence is set; plain
@@ -163,6 +175,8 @@ Conventions, module notes and the tool facts that were verified live: [CLAUDE.md
 * On Windows the Codex remote daemon cannot detach inside a Job Object; a scheduled task runs the app server instead.
 * The built-in classifier is weak on real traffic (typos, pasted text); JEV is the fix.
 
-## License
+---
+
+## 📄 License
 
 [MIT](LICENSE.md). Product names are trademarks of their respective owners.
