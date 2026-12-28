@@ -47,6 +47,10 @@ def test_language(text, expected):
     ("inditsd ujra a szervert es nezd meg a logokat", "code"), ("ez miert nem mukodik?", "code"),
     ("szerinted .hu vagy .com domaint vegyek?", "qa"), ("should i use postgres or mongo?", "qa"),
     ("mi a kulonbseg a git merge es a rebase kozott?", "qa"),
+    ("a legordulo menu bezarodik mielott rakattintanek", "code"), ("the sidebar flickers on mobile", "code"),
+    ("ellenorizd hogy minden urlap tenyleg elkuldheto", "test"), ("Verify that the export still works", "test"),
+    ("kerdezz ki a tortenelem tetelekbol", "study"), ("fogalmazz egy udvarias valaszt a foberlonek", "general"),
+    ("milyen elonye van a mikroszolgaltatasoknak?", "qa"), ("the numbers jump around", "code"),
 ])
 def test_local_task(text, task):
     assert core.local_answers(text)["task"]["choice"] == task

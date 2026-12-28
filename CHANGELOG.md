@@ -43,6 +43,8 @@ change, what changed rather than how; dates are ISO 8601.
   `--openrouter-key` (use `--jev-token-stdin`); each now says what replaces it.
 
 ### Changed
+- Without JEV, everyday Hungarian and English requests (dictated, without accents, about what is on the screen) get the
+  right task type far more often, and the routing evaluation measures them.
 - The safety question no longer comes up when a prompt only asks about, builds, fixes or negates a deletion, a payment or a
   message ("why does the delete button not work?"), and removing code from the repository does not trigger it.
 - The safety question also covers everyday Hungarian and dictated wording, deployments to production, releases, bookings,

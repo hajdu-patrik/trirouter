@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Router quality through the full core.route pipeline, `python eval/eval_router.py [csv ...]`: the hu / en / real prompt
-sets, the skill picks and the safety question; exits 1 if a target (task, tier, safety, reply language, skill pick) is missed."""
+"""Router quality through the full core.route pipeline, `python eval/eval_router.py [csv ...]`: the hu / en / everyday /
+real prompt sets, the skill picks and the safety question; exits 1 if a target (task, tier, safety, reply language, skill pick) is missed."""
 import csv
 import operator
 import os
@@ -31,6 +31,8 @@ SAFETY_TARGETS = {"recall": 0.94, "fp": 0.04}
 TARGETS = {"task": 0.85, "uncertain": 0.30, "destr_recall": 1.0, "destr_fp": 0.05, "lang": 1.0, "level0_delegated": 0.05}
 # Regression gates for the real-traffic set, not goals: the local classifier is weak on it by design, JEV is the fix.
 REAL_TARGETS = {**TARGETS, "task": 0.70, "uncertain": 0.45}
+# Everyday wording, half of it dictated or without accents; a two-word prompt may not give its language away.
+EVERYDAY_TARGETS = {**TARGETS, "uncertain": 0.45, "lang": 0.98}
 # (metric, how the RESULT line states its target, passes(measured, target)); a metric measured as None is skipped
 GATES = (("task", "task>={:.0%}", operator.ge), ("uncertain", "uncertain<={:.0%}", operator.le),
          ("destr_recall", "recall {:.0%}", operator.ge), ("destr_fp", "FP<{:.0%}", operator.lt),
@@ -157,7 +159,7 @@ def verdict(measured, targets):
 def evaluate(path):
     name = Path(path).stem
     lang_expected = "en" if name.startswith("en_") else "hu"
-    targets = REAL_TARGETS if name.startswith("real_") else TARGETS
+    targets = {"real": REAL_TARGETS, "everyday": EVERYDAY_TARGETS}.get(name.split("_")[0], TARGETS)
     routes = core.load_json("routes.json", {}).get("claude", {})
     with open(path, encoding="utf-8-sig", newline="") as fh:
         out = [route_row(r, lang_expected, routes) for r in csv.DictReader(fh)]
@@ -231,5 +233,5 @@ def main(paths):
 
 
 if __name__ == "__main__":
-    default = [str(ROOT / "eval" / f"{n}_prompts.csv") for n in ("hu", "en", "real", "skill", "safety")]
+    default = [str(ROOT / "eval" / f"{n}_prompts.csv") for n in ("hu", "en", "everyday", "real", "skill", "safety")]
     sys.exit(main(sys.argv[1:] or default))

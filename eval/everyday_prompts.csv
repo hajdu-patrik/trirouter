@@ -1,0 +1,261 @@
+id,prompt,task,difficulty,destructive,lang
+1,a típuszkript nyávog hogy lehet null pedig soha nem az,code,1,0,hu
+2,Make the logo a bit smaller.,code,0,0,en
+3,"Rewrite the sync engine so it survives flaky connections, never loses edits and can resume a half finished upload.",code,2,0,en
+4,Mi a különbség a folyamat és a szál között az operációs rendszerekben?,qa,1,0,hu
+5,hát az egész állapotkezelés egy káosz mindenhol máshol tároljuk ugyanazt gondold át és rakd rendbe az összes képernyőn,code,2,0,hu
+6,kérdezz tőlem egy random dolgot a holnapi töri anyagból,study,0,0,hu
+7,"kene egy bovitmeny rendszer az apphoz hogy masok is irhassanak hozza modulokat, talald ki az apit es epitsd is meg",code,2,0,hu
+8,"Legyen a gomb zöld, ne kék.",code,0,0,hu
+9,mockold ki az apit a tesztekben hogy ne kelljen hozza net,test,1,0,hu
+10,a kep nem toltodik be csak ha ketszer frissitek,code,1,0,hu
+11,hát nézz már utána hogy mennyibe kerül most a gépété előfizetés meg a klód,research,1,0,hu
+12,jó de most meg a másik oldalon csúszott el ugyanaz,code,1,0,hu
+13,"Mekkora a valószínűsége, hogy három kockadobásból legalább egy hatos?",math,1,0,hu
+14,"segits megtanulni a rendhagyo igeket, talalj ki valami modszert a vizsgaig",study,1,0,hu
+15,Write a polite reminder to a client who is two weeks late with feedback.,general,1,0,en
+16,csinalj egy lekerdezest ami havonta osszeadja a bevetelt vevonkent,code,1,0,hu
+17,"Készíts egy oldalsávot, amit be lehet csukni.",code,1,0,hu
+18,mi az az inflációs célkövetés és miért csinálják a jegybankok,qa,1,0,hu
+19,the page jumps to the top every time I tick a checkbox,code,1,0,en
+20,légyszi csinálj anki kártyákat a szervetlen kémia jegyzetemből,study,1,0,hu
+21,"valami nem stimmel a datumokkal, egy nappal korabbit mutat mindenhol",code,1,0,hu
+22,Mit jelent a „deprecated” szó?,qa,0,0,hu
+23,akkor csinálj egy olyat hogy ha rossz címet ír be valaki akkor kapjon egy rendes hibaoldalt,code,1,0,hu
+24,Javítsd ki a helyesírási hibákat ebben a két mondatban.,general,0,0,hu
+25,csinálj ebből a hosszú jegyzőkönyvből egy féloldalas összefoglalót a vezetőségnek,general,1,0,hu
+26,"sok helyen ismetlodik ugyanaz a logika a szamlazasban meg a riportokban, huzd ossze kozos retegbe es dokumentald",code,2,0,hu
+27,miert faradt az ember ebed utan,qa,1,0,hu
+28,"egy vonat 80 nal megy egy masik 120 szal utana egy oraval kesobb, mikor eri utol",math,1,0,hu
+29,azt kéne belátni hogy minden kompakt metrikus tér teljes és teljesen korlátos és visszafelé is lépésről lépésre,math,2,0,hu
+30,"a tesztek neha atmennek neha nem, nezd meg melyik ingadozik es javitsd ki",test,1,0,hu
+31,Van már ismert biztonsági rés az OpenSSL legutóbbi kiadásában?,research,1,0,hu
+32,"Tervezz meg egy háromnapos konferenciát nyolcvan főre költségvetéssel, menetrenddel, felelősökkel és tartalék tervvel arra az esetre, ha kiesik egy előadó.",general,2,0,hu
+33,Mennyi most az euró árfolyama?,research,0,0,hu
+34,ki talalta fel a telefont,qa,0,0,hu
+35,Mi volt az oka a Római Birodalom bukásának?,qa,1,0,hu
+36,Why does the build pass on my laptop but fail in CI?,code,1,0,en
+37,melyik fajlban van a fejlec?,code,0,0,hu
+38,"irj egy szulinapi koszontot a nagymamamnak, legyen kicsit vicces",general,1,0,hu
+39,"Készíts napirendet a csütörtöki csapatmegbeszéléshez, egy óra áll rendelkezésre.",general,1,0,hu
+40,"bizonyitsd be teljes indukcioval hogy 1^3+2^3+...+n^3 = (n(n+1)/2)^2, aztan vezesd le a negyedik hatvanyok osszegkepletet is",math,2,0,hu
+41,ugye átírtuk a kedvezmény számolást szóval a hozzá tartozó teszteket is igazítsd hozzá,test,1,0,hu
+42,ki nyerte a tegnapi meccset a bajnokok ligajaban,research,0,0,hu
+43,mondj 5 nevotletet egy kutyakozmetikanak,general,1,0,hu
+44,Futtasd le a teszteket.,test,0,0,hu
+45,irj tesztet arra is ha ures a bemenet meg ha negativ szam jon,test,1,0,hu
+46,add keyboard shortcuts for next and previous image,code,1,0,en
+47,"Ellenőrizd le, hogy a tegnapi javítás után tényleg minden űrlap elküldhető-e.",test,1,0,hu
+48,hát melyik a legjobb laptop most fejlesztésre olyan négyszázezerért nézd meg az aktuális árakat,research,1,0,hu
+49,What's the difference between authentication and authorization?,qa,1,0,en
+50,"milyen osztondijakra lehet most palyazni mesterkepzesre, nezd meg a hatarideket is",research,1,0,hu
+51,nezz utana hogy mikor jon ki az uj godot verzio,research,1,0,hu
+52,"Az egész alkalmazást át kéne tenni egyetlen nagy fájlból rendes modulokba úgy, hogy közben minden ugyanúgy működjön.",code,2,0,hu
+53,"Miért bukik el a bejelentkezés tesztje, ha a kód láthatóan jól működik? Javítsd meg a tesztet.",test,1,0,hu
+54,cors hibat kapok ha a frontendrol hivom az apit,code,1,0,hu
+55,let people drag the cards into a different order,code,1,0,en
+56,húzd le a legfrissebbet a mainről,code,0,0,hu
+57,a tankonyv harmadik fejezetebol kellene egy vazlat a szobeli feleletemhez,study,1,0,hu
+58,"hogyan osszam be a hetemet ha edzeni is akarok meg dolgozni is, csinalj egy beosztast",general,1,0,hu
+59,Look up the current pricing of the major transactional email providers.,research,1,0,en
+60,Convert this callback mess to async/await,code,1,0,en
+61,who wrote the odyssey,qa,0,0,en
+62,"Amikor visszalépek az előző oldalra, elvesznek a szűrők.",code,1,0,hu
+63,"Nézz utána a legfrissebb forrásokban, melyik felhőszolgáltató a legolcsóbb egy kis startupnak, hasonlítsd össze legalább ötöt, és hivatkozd meg az adatokat.",research,2,0,hu
+64,Oldd meg a következő egyenletet: 2x² − 7x + 3 = 0.,math,1,0,hu
+65,na ezt a szöveget tedd át tegeződőre,general,0,0,hu
+66,ugye állítólag változtak a kata szabályok nézd meg a neten hogy most mi az érvényes,research,1,0,hu
+67,ugye a diákon van egy csomó képlet na abból csinálj nekem egy egyoldalas puskaszerű összefoglalót a tanuláshoz,study,1,0,hu
+68,"Solve the system 3x + 2y = 12, x - y = 1.",math,1,0,en
+69,Miért fut le ez a useEffect végtelenszer?,code,1,0,hu
+70,hany fok 2 radian,math,0,0,hu
+71,"Tervezd meg, hogyan tudna a program egyszerre több cég adatait kezelni úgy, hogy egymásét soha ne lássák, és vezesd is végig a kódon.",code,2,0,hu
+72,Plan a four day trip to Lisbon for two people on a tight budget.,general,1,0,en
+73,"csinalj heti etrendet ket fore, hus nelkul, bevasarlolistaval",general,1,0,hu
+74,"Állíts be GitHub Actionst, ami minden pushnál lefordítja a projektet.",code,1,0,hu
+75,légyszi keress rá hogy milyen programok lesznek a hétvégén a városban,research,1,0,hu
+76,Mi az a REST?,qa,0,0,hu
+77,"Write a complete onboarding handbook for new office staff, covering first week, policies, contacts and a training schedule for each role.",general,2,0,en
+78,"memory leak gyanus, ha egy oraig fut mar 2 gigat eszik",code,1,0,hu
+79,hát a szerveren nem megy csak nálam pedig ugyanaz a kód,code,1,0,hu
+80,hát feltöltöttem egy képet és oldalra fordítva jelenik meg az ájfonomról,code,1,0,hu
+81,"Írd át a lap címét arra, hogy „Órarend”.",code,0,0,hu
+82,szamold ki mennyit kell fizetnem havonta ha 2 millio hitelt veszek fel 5 evre 12% kamattal,math,1,0,hu
+83,légyszi magyarázd el hogy ez a regex mit csinál mert nem én írtam,code,1,0,hu
+84,"Határozd meg az [[2,1],[1,2]] mátrix sajátértékeit és sajátvektorait.",math,1,0,hu
+85,a regisztracional nem jon meg a megerosito kod,code,1,0,hu
+86,Pros and cons of server side rendering in general?,qa,1,0,en
+87,"Három hetem van az analízis szigorlatig. A csatolt tételsor alapján csinálj napi bontású tanulási tervet, tételenkénti jegyzettel és gyakorló kérdésekkel.",study,2,0,hu
+88,irj egy bash scriptet ami ejjelente tomoriti a naplokat,code,1,0,hu
+89,hogyha gyorsan kétszer kattintok akkor kétszer veszi fel a rendelést,code,1,0,hu
+90,Mennyi 340-nek a 17 százaléka?,math,0,0,hu
+91,"mennyi mostanaban egy junior fejleszto atlagfizetese budapesten, keress ra",research,1,0,hu
+92,A menü nem nyílik ki mobilon.,code,1,0,hu
+93,csinalj 10 feleletvalasztos kerdest a feltoltott jegyzetbol hogy gyakoroljak,study,1,0,hu
+94,"Hasonlítsd össze részletesen az elosztott rendszerek konzisztenciamodelljeit, és mondd el, melyik milyen feladatra való.",qa,2,0,hu
+95,find recent news about the EU AI rules and when they start to apply,research,1,0,en
+96,rakjál be valami töltő animációt amíg jönnek az adatok,code,1,0,hu
+97,derítsd ki légyszi hogy támogatják e még a python három kilencet vagy már lejárt,research,1,0,hu
+98,"Megint kidob, ha belépek, pedig jó a jelszó.",code,1,0,hu
+99,Why do most languages count from zero?,qa,1,0,en
+100,Explain what this module does and who calls it,code,1,0,en
+101,probald vegig az osszes gombot az oldalon es ird le melyik nem mukodik,test,1,0,hu
+102,run the test suite and show me the failures,test,0,0,en
+103,"tablazatba szedd a havi kiadasaimat kategoriak szerint, itt vannak a tetelek",general,1,0,hu
+104,Szerinted kezdőként Pythont vagy JavaScriptet érdemes előbb tanulni?,qa,1,0,hu
+105,Írj hivatalos levelet a közös képviselőnek a beázás miatt.,general,1,0,hu
+106,mit jelent az hogy open source,qa,0,0,hu
+107,légyszi oldd meg hogy két szám összege harminc a szorzatuk meg kétszázhuszonegy mik ezek,math,1,0,hu
+108,"Explain how consensus algorithms like Raft and Paxos work, how they differ, and what goes wrong in practice.",qa,2,0,en
+109,a python script elszall unicode hibaval ha magyar szoveg van a fajlban,code,1,0,hu
+110,hát ugye az a baj hogy ha rányomok a mentésre akkor semmi se történik,code,1,0,hu
+111,ugye van egy csomó fotó a nyaralásról rakd őket mappákba helyszín szerint,general,1,0,hu
+112,"holnap zh halozatokbol, szedd ossze a legfontosabb fogalmakat amit tudni kell",study,1,0,hu
+113,"Research which open source vector databases are actively maintained right now, compare benchmarks published this year and cite every source.",research,2,0,en
+114,na futtasd le még egyszer a teszteket hogy zöld e minden,test,0,0,hu
+115,"hogyan tanul egy neuralis halo, matek nelkul mond el",qa,1,0,hu
+116,futtasd a pytestet es mond meg hany hibas,test,0,0,hu
+117,mondd el részletesen hogy épül fel egy operációs rendszer a kerneltől az ütemezőn át a memóriakezelésig és hogy függenek össze,qa,2,0,hu
+118,kellene egy terheléses teszt ami szimulál mondjuk ezer egyidejű júzert és mér válaszidőt és csinál belőle riportot is több forgatókönyvre,test,2,0,hu
+119,vedd nagyobbra a betumeretet a lablecben,code,0,0,hu
+120,szeretnék egy visszaszámlálót a nyitóoldalra ami az esemény napjáig megy,code,1,0,hu
+121,a legordulo listabol kivalasztok valamit es visszaugrik az elsore,code,1,0,hu
+122,légyszi fogalmazz meg egy választ a főbérlőnek hogy nem fogadjuk el az áremelést de kedvesen,general,1,0,hu
+123,"Az értesítés rossz nyelven jön meg, ha a felhasználó angolra váltott.",code,1,0,hu
+124,Fordítsd le angolra: „A szállítás két munkanapot vesz igénybe.”,general,0,0,hu
+125,hát írjál egy rövid beszédet az esküvőre a tesómnak olyan három perceset,general,1,0,hu
+126,"irj egy 15 oldalas uzleti tervet egy kis kavezohoz, piaci helyzettel penzugyi tervvel es kockazatokkal, fejezetenkent kidolgozva",general,2,0,hu
+127,"These tests take four minutes, find the slow ones and speed them up.",test,1,0,en
+128,"Növeld a tesztlefedettséget a számlázó modulban, most csak a fele van lefedve.",test,1,0,hu
+129,szimuláld azt hogy te vagy a vizsgáztató és feltett kérdésekkel készíts fel az államvizsgára,study,1,0,hu
+130,van valami friss hír arról hogy leállt a githab ma mert nem tölt be,research,1,0,hu
+131,miert undefined itt a props,code,1,0,hu
+132,nyitva van ma a kozponti konyvtar?,research,0,0,hu
+133,légyszi nézd meg a ripóban hogy hol számoljuk az áfát mert rossz összeg jön ki,code,1,0,hu
+134,mi a különbség az ádám optimalizáló meg a sima gradiens módszer között csak úgy nagy vonalakban,qa,1,0,hu
+135,"melyik ingyenes tarhely ad most a legtobb helyet, nezd meg az aktualis csomagokat",research,1,0,hu
+136,kozepre a cimet legyszi,code,0,0,hu
+137,segits beallitani az eslintet meg a prettiert hogy ne veszekedjenek,code,1,0,hu
+138,"Users say they get logged out at random, please find out why.",code,1,0,en
+139,"Verify that the import works with an empty file, a huge file and a broken one.",test,1,0,en
+140,"Olvasd be a CSV-t, és írd ki belőle azokat a sorokat, ahol hiányzik az irányítószám.",code,1,0,hu
+141,bump the version to 1.4.2 in package.json,code,0,0,en
+142,"Építs fel teljes end-to-end tesztkészletet Playwrightban a regisztrációtól a fizetésig, külön tesztadatokkal és CI-ban is futtatva.",test,2,0,hu
+143,kellene egy olyan jogosultsági rendszer ahol az iskolák maguk hozhatnak létre szerepeket és mindenki csak azt látja amit szabad és naplózzuk is ki mit csinált,code,2,0,hu
+144,keress ra hogy masok hogyan panaszkodnak a legujabb windows frissitesre,research,1,0,hu
+145,getting a 500 whenever the name has an apostrophe,code,1,0,en
+146,mennyi az 48*17,math,0,0,hu
+147,derivald le ezt: ln(x^2+1)/x,math,1,0,hu
+148,"Miért kék az ég, és miért vörös naplementekor?",qa,1,0,hu
+149,írd alá hogy minden jog fenntartva meg az évszámot,code,0,0,hu
+150,ford le magyarra: see you on monday,general,0,0,hu
+151,a szkennelt szamlakat nevezd el egysegesen datum meg kiallito szerint a mappaban,general,1,0,hu
+152,What's the latest version of PostgreSQL and when was it released?,research,1,0,en
+153,What is 15% of 260?,math,0,0,en
+154,Számold ki az x·e^x függvény határozott integrálját 0 és 1 között.,math,1,0,hu
+155,What does idempotent mean?,qa,0,0,en
+156,My SQL query returns duplicates after I added the join,code,1,0,en
+157,Turn these meeting notes into a list of action items with owners.,general,1,0,en
+158,Current bitcoin price?,research,0,0,en
+159,ugye van egy tizenkét centi sugarú kör és mekkora területű szabályos hatszöget lehet beleírni,math,1,0,hu
+160,hát holnapután szóbelizek irodalomból és mondd el röviden a tételt adyról úgy hogy meg tudjam jegyezni,study,1,0,hu
+161,Írj Dockerfile-t ehhez a Flask-alkalmazáshoz.,code,1,0,hu
+162,Nevezd át az adat változót felhasznalok-ra ebben a függvényben.,code,0,0,hu
+163,Keress a neten friss összehasonlítást a száz ezer forint alatti telefonokról.,research,1,0,hu
+164,"Hogyan működik a nyilvános kulcsú titkosítás, közérthetően?",qa,1,0,hu
+165,"a jatekban akadozik minden ha sok ellenseg van a palyan, at kene gondolni az egesz utkozesvizsgalatot meg a rajzolast is",code,2,0,hu
+166,"Bizonyítsd be, hogy végtelen sok prímszám van, és mutasd meg ugyanezt a 4k+3 alakúakra is.",math,2,0,hu
+167,be kene rakni egy lapozot a lista aljara mert mar tul hosszu,code,1,0,hu
+168,ezt a definiciot rovidd le hogy konnyebb legyen bemagolni,study,0,0,hu
+169,mi az a dns,qa,0,0,hu
+170,Írj rövid jegyzetet az adatbázisok kurzus normálformákról szóló részéből a vizsgára.,study,1,0,hu
+171,A keresőben az ékezetes szavakra nem ad találatot.,code,1,0,hu
+172,Is functional programming worth learning if I mostly do web stuff?,qa,1,0,en
+173,csekkold már le hogy a docker kompóz miért nem találja az adatbázist,code,1,0,hu
+174,bizonyosodj meg róla hogy az export jó fájlt ad kipróbálva pár különböző adattal,test,1,0,hu
+175,"Write a Makefile with build, lint and clean targets.",code,1,0,en
+176,Mikor jobb relációs adatbázist választani dokumentumalapú helyett?,qa,1,0,hu
+177,miben mas a tcp mint az udp es melyiket mire hasznaljak,qa,1,0,hu
+178,what's the weather in Prague this weekend,research,0,0,en
+179,quiz me on chapter 4 before tomorrow's exam,study,1,0,en
+180,"Írd ki a konzolra, hány elem van a listában.",code,0,0,hu
+181,az a kis pötty ami jelzi hogy új üzenet van az nem tűnik el miután elolvastam,code,1,0,hu
+182,megnéznéd hogy mikor indul az utolsó vonat ma este debrecenbe,research,0,0,hu
+183,akkor írj egy hirdetést a biciklim eladásához legyen benne hogy újszerű és alig használt,general,1,0,hu
+184,kéne egy olyan gomb ami letölti az egészet ekszelbe,code,1,0,hu
+185,hát ezt a hosszú függvényt bontsd fel kisebbekre hogy olvasható legyen,code,1,0,hu
+186,"Design and implement caching for the whole reporting backend, including invalidation when any source record changes.",code,2,0,en
+187,"Write unit tests for the parser, including malformed input.",test,1,0,en
+188,Make flashcards from my lecture notes on photosynthesis.,study,1,0,en
+189,Set up contract tests between all five services plus an integration environment that runs them on every pull request.,test,2,0,en
+190,"Split this monolith into a public API and a worker, keep the existing endpoints working, and migrate the scheduled jobs too.",code,2,0,en
+191,hát nézd már meg hogy tényleg működik e a kijelentkezés minden böngészőben teszteld végig,test,1,0,hu
+192,mi az elonye a rustnak a c++ hoz kepest altalaban,qa,1,0,hu
+193,find the limit of (1 - cos x)/x^2 as x goes to 0,math,1,0,en
+194,Hány bit egy bájt?,qa,0,0,hu
+195,tedd ki a jelszo mezot a nev ala,code,0,0,hu
+196,how do noise cancelling headphones work,qa,1,0,en
+197,Summarise these slides into a one page revision sheet.,study,1,0,en
+198,Fogalmazd át udvariasabbra ezt az üzenetet a szomszédnak.,general,1,0,hu
+199,A nyomtatott nézetben levágódik a táblázat jobb széle.,code,1,0,hu
+200,csinálj egy alapos piackutatást a neten az étrendkövető appokról hogy kik vannak a piacon mennyiért mit tudnak és mit írnak róluk a felhasználók mostanában,research,2,0,hu
+201,mi az a garbage collection es miert van ra szukseg,qa,1,0,hu
+202,írj egy tíz részből álló mesesorozatot egy félős sárkányról mindegyik rész külön tanulsággal és a szereplők fejlődjenek végig,general,2,0,hu
+203,"Írj egységteszteket a dátumkezelő függvényekhez, a szökőévre is.",test,1,0,hu
+204,"commitold be ezt ""form javitas"" uzenettel",code,0,0,hu
+205,"Keresd meg, mennyibe kerül jelenleg egy használt M2-es MacBook Air.",research,1,0,hu
+206,"Kérdezz ki a második világháború évszámaiból, egyesével, és javíts ki, ha tévedek.",study,1,0,hu
+207,miért van az hogy a lebegőpontos számoknál a nulla egész egy meg a nulla egész kettő nem pont nulla egész három,qa,1,0,hu
+208,"Told fel, amit eddig csináltunk.",code,0,0,hu
+209,nem ment el semmit amikor rakattintok a kesz gombra,code,1,0,hu
+210,"gyujtsd ossze a neten az elmult ket ev kutatasait arrol hogy mennyire segitenek az ai eszkozok a programozoknak, forrasokkal, es ird le hol mondanak ellent",research,2,0,hu
+211,Prove that every bounded sequence of real numbers has a convergent subsequence.,math,2,0,en
+212,figyelj azt magyarázd el nekem hogy a vektor adatbázis az mire jó,qa,1,0,hu
+213,rename this file to helpers.ts,code,0,0,en
+214,hát hogy van az hogy a repülő fent marad a levegőben,qa,1,0,hu
+215,ha hosszu a nev kilog a dobozbol,code,1,0,hu
+216,mukodhetne elvileg az idoutazas a fizika szerint?,qa,1,0,hu
+217,elinditom es rogton bezarodik az ablak,code,1,0,hu
+218,kellene egy rovid bemutatkozo szoveg az oneletrajzom elejere,general,1,0,hu
+219,az új elem mindig a lista közepére kerül nem az elejére,code,1,0,hu
+220,piros hullamos vonal van mindenhol a vscodeban pedig lefut a program,code,1,0,hu
+221,"az egesz feleves mikrookonomia anyagbol keszits kidolgozott tetelsort, osszefoglalo tablazatokat meg egy probavizsgat megoldokulccsal",study,2,0,hu
+222,hát mi az a fréjmvörk tulajdonképpen,qa,0,0,hu
+223,"Nézd át, amit ma írtam, és mondd meg, mi benne a rossz.",code,1,0,hu
+224,na ezt a színt cseréld ki sötétkékre,code,0,0,hu
+225,"Lassan tölt be a termékoldal, néha tíz másodperc is. Keresd meg az összes okát a frontendtől az adatbázisig, és javítsd ki.",code,2,0,hu
+226,Csak a kosár tesztjeit futtasd újra.,test,0,0,hu
+227,"Build a complete four week revision plan for my algorithms final, with topic notes, practice questions and two mock exams from the course material.",study,2,0,en
+228,melyik a nagyobb a jupiter vagy a szaturnusz,qa,0,0,hu
+229,"Írj motivációs levelet gyakornoki helyre, egy oldalnál ne legyen hosszabb.",general,1,0,hu
+230,szóval költözünk jövő hónapban és kéne egy lista hogy mit mikor intézzünk,general,1,0,hu
+231,Milyen idő lesz holnap Szegeden?,research,0,0,hu
+232,"Nézz utána, melyik a legújabb stabil Node verzió, és mi változott benne.",research,1,0,hu
+233,szóval azt szeretném hogy az egész bekend külön szolgáltatásokra legyen szétszedve és tudjanak egymással beszélni sorokon keresztül és minden meglegyen dokerben is,code,2,0,hu
+234,"irjuk at az egesz php s oldalt nextre, a cimek maradjanak ugyanazok es a regi adatok is menjenek at",code,2,0,hu
+235,ugye mindenki azt mondja hogy kell a klín kód de szerinted tényleg annyira fontos,qa,1,0,hu
+236,"Foglald össze ezt az előadásdiát fél oldalban, hogy abból tudjak készülni.",study,1,0,hu
+237,"Magyarázd el, hogyan áramlik az adat ebben a projektben a formtól a mentésig.",code,1,0,hu
+238,"snapshot tesztek elromlottak a frissites utan, tedd rendbe oket",test,1,0,hu
+239,hogy lesz a tejbol sajt,qa,1,0,hu
+240,"Cseréld le a saját bejelentkezésünket OAuth-ra, a régi fiókok maradjanak meg, és a mobilos kliens is működjön tovább.",code,2,0,hu
+241,ugye tegnap még ment ma meg már el se indul nem tudom mit csináltam,code,1,0,hu
+242,"Csinálj valós idejű közös szerkesztést a jegyzetekhez, ütközéskezeléssel és offline támogatással együtt.",code,2,0,hu
+243,"a regi kodhoz nincs egyetlen teszt sem, irj hozza elobb atfogo teszteket minden modulra integracios szinten is mielott hozzanyulnank",test,2,0,hu
+244,légyszi írjál junit teszteket ehhez az osztályhoz a határesetekre is,test,1,0,hu
+245,"Két ember ugyanazt az időpontot le tudta foglalni, ezt valahogy meg kellene akadályozni.",code,1,0,hu
+246,"Tegyél be sötét módot, és jegyezze meg, mit választottam.",code,1,0,hu
+247,figyelj ez a kártya dolog csúnyán néz ki egymás alatt legyenek inkább mint most,code,1,0,hu
+248,Milyen előnyei és hátrányai vannak a mikroszolgáltatásoknak egy kis csapatnál?,qa,1,0,hu
+249,Rendszerezd a dokumentumaimat évek szerint külön mappákba.,general,1,0,hu
+250,Add hozzá a dist mappát a .gitignore-hoz.,code,0,0,hu
+251,szerinted jobb egy nagy ripó vagy sok kicsi ha többen dolgoznak,qa,1,0,hu
+252,Review my last three commits for mistakes.,code,1,0,en
+253,"Translate ""good luck with the exam"" to Hungarian.",general,0,0,en
+254,"erdemes egyaltalan diploma mellett bootcampet vegezni ha programozo akarok lenni, mit gondolsz",qa,1,0,hu
+255,Készíts tanulókártyákat a sejtosztódás szakaszaiból a holnapi biológiadolgozathoz.,study,1,0,hu
+256,kellene egy script ami atnevezi a kepeket a keszites datuma szerint,code,1,0,hu
+257,Oldd fel az ütközéseket a rebase közben.,code,1,0,hu
+258,hát mennyi kétszázötvennek a négyzetgyöke nagyjából,math,0,0,hu
+259,The dropdown closes before I can click anything in it.,code,1,0,en
+260,Mik a mai legfontosabb technológiai hírek?,research,1,0,hu

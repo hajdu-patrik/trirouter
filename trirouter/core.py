@@ -226,46 +226,74 @@ def is_drafting(prompt):
 # The user asks for research in so many words: the web note is added whoever classified the prompt.
 RESEARCH_REQUEST_RE = (r"\bkutat|\bkutas|\bresearch\b|search (the )?(web|online|internet)|"
                        r"\bkeres[sd] (meg )?(a )?(neten|interneten|weben|online)|\bnezd meg (a )?(neten|interneten|weben)")
+# What a program's user sees and does, and how it misbehaves (dictation spells the English words as heard): "code" too,
+# but these words are too common to decide between a bug and a research request.
+LOCAL_APP_RE = (r"\bmenu(?!terv)|legordulo|dropdown|checkbox|jelolonegyzet|sidebar|oldalsav|\bfejlec|\blablec|"
+                r"\bfooter|\bheader|betumeret|\bfont|\bmargo|\bdoboz|\bkartya|\bpopup|\bmodal|\blapoz|gorget|"
+                r"\bscroll|kattint|\bclick|\bdrag\b|\bnezet(ben|et)?\b|\bmobil|sotet mod|dark mode|kepernyo|\bablak|"
+                r"\bikon|\bicon|\bmezo|\burlap|\bform(ot|on|tol|nal)?\b|bejelentkez|\bbelep|kijelentkez|\blog ?in\b|"
+                r"jogosultsag|\bkidob\b|kilog|levag|szetcsusz|elcsusz|villog|\bakad|lefagy|osszeoml|bezarodik|"
+                r"visszaugr|\bcrash|\bfreez|\bflicker|"
+                r"nem (indul|nyilik|jelenik|tunik|tolt|enged|ment|ad|frissul|valaszol|stimmel|talal|reagal|fut)|"
+                r"el se indul|rossz(ul)? (osszeg|nyelv|sorrend|helyen|jon|jelenik)|\bundefined|\bnull\b|\bprops\b|"
+                r"useeffect|\brebase|utkozes(ek|eket)\b|eslint|prettier|webpack|\bvite\b|tipuszkript|"
+                r"dzsava|\bdoker|\bbekend|\bfrontend|\bripo|\bkomit|adatbazis|\bdatabase|migraci|"
+                r"\bapp(ot|ban|ba|ja)?\b|\bprogram(ot|ban|om)?\b|\bprojekt(ben|et|em)?\b|\bfajlban\b|\bengine\b|"
+                r"\bupload|\bfeltolt|allapotkezeles|gyorsitotar|\bcache|\bexport|\bimport|"
+                r"\b(3|4|5)0\d(-?\w{1,3})? (hiba|whenever|when|on|error)|ha (ra)?(kattint|nyom)\w*|"
+                r"\boldal(t|on|ra|ak|akat|unk|am)\b|\bpage\b|\bkeres(o|oben|es)\b")
 LOCAL_TASK_RE = {
-    "test": r"\bteszt|pytest|unit ?test|unittest|\bjest\b|vitest|playwright|cypress|coverage|lefedettseg|\btests?\b|"
-            r"\bmock|assert|\bqa\b|\bspec\b|\btesting\b",
+    "test": r"teszt|ellenorizd|probald (ki|vegig)|\bverify (that|the|it|whether)|make sure (it|that|the)|pytest|"
+            r"unit ?test|unittest|\bjest\b|vitest|playwright|cypress|coverage|lefedettseg|\btests?\b|\bmock|assert|"
+            r"\bqa\b|\bspec\b|\btesting\b",
     "code": r"\bkod|\bcode\b|refaktor|refactor|\bbugs?\b|fuggveny|\bfunction\b|osztaly|\bclass\b|\bmodul|\bmodule\b|"
-            r"\bapi\b|endpoint|python|javascript|typescript|"
-            r"react|next\.?js|\bjava\b|c#|\bsql\b|script|exception|\berror\b|stack ?trace|\bgit\b|commit|\bmerge\b|deploy|"
-            r"docker|\.py\b|\.js\b|\.ts\b|implementa|debug|compile|backend|frontend|\brepo|\bpush\b|branch|pull request|"
-            r"vegpont|fastapi|django|flask|node_modules|fuggoseg|\bdependenc|npm\b|\bpip\b|\bhook|\bconfig|\bcli\b|"
-            r"\bbuild\b|\bregex|\bjson\b|\byaml\b|\bhtml\b|\bcss\b|\bbash\b|powershell|\bfix\b|javits|"
-            r"pushol|architekt|microservice|mikroszolgaltatas|valida|konfigurac|felulir|\boverwrite\b|"
-            r"\bhiba\w*|\bhibas\w*|\bjavis|\bgomb|hover|\bui\b|animaci|szerver|"
-            r"\blog(ok|okat|ot|ban)\b|lekerdez|traceback|nem mukodik|nem megy\b",
-    "math": r"\bmatek|matematik|\bmath\b|oldd meg|\bsolve\b|egyenlet|\bequation\b|bizonyits|\bproof|\bprove\b|integral|deriv|"
-            r"matrix|sajatertek|eigenvalue|valoszinuseg|probability|szamold ki|\bcalculate\b|hatarertek|\blimit\b|"
-            r"\bprim\b|primszam|\bprime\b|lemma|negyzete|gyoke|square root|szazalek|percent|"
-            r"\bszoras|variancia|\bvariance\b|standard deviation|\bsquared\b|\bcubed\b|"
-            r"(?<![a-z0-9])\d+(\.\d+)?\s*[-+*/^]\s*\d+(\.\d+)?(?![a-z0-9])|(?<![a-z0-9])\d+\s?[a-z]\s*[-+*/=]\s*\d",
-    "study": r"egyetemi|jegyzet|eloadas|vizsga|\bzh\b|kollokvium|tantargy|szakdolgozat|diplomamunka|\btetel|egyetem|felev|"
-             r"kurzus|foglald ossze|osszefoglal|konspektus|flashcard|"
-             r"\buniversity\b|\blecture\b|\bexam\b|midterm|\bcourse\b|\bthesis\b|\bsemester\b|\bsummari[sz]e\b|study notes",
-    "research": r"legfrissebb|legujabb|aktualis|\bma\b|\bmai\b|jelenleg|hirek|\bnews\b|latest|\bcurrently?\b|arfolyam|"
-                r"mennyibe kerul|holnap|\btomorrow\b|\btoday\b|idojaras|\bweather\b|hany fok|\bara\b|\bprice\b|exchange rate|"
+            r"\bapi\b|endpoint|python|javascript|typescript|react|next\.?js|\bjava\b|c#|\bsql\b|script|exception|"
+            r"\berror\b|stack ?trace|\bgit\b|commit|\bmerge\b|deploy|docker|\.py\b|\.js\b|\.ts\b|implementa|debug|"
+            r"compile|backend|frontend|\brepo|\bpush\b|branch|pull request|vegpont|fastapi|django|flask|node_modules|"
+            r"fuggoseg|\bdependenc|npm\b|\bpip\b|\bhook|\bconfig|\bcli\b|\bbuild\b|\bregex|\bjson\b|\byaml\b|"
+            r"\bhtml\b|\bcss\b|\bbash\b|powershell|\bfix\b|javits|pushol|architekt|microservice|mikroszolgaltatas|"
+            r"valida|konfigurac|felulir|\boverwrite\b|\bhiba\w*|\bhibas\w*|\bjavis|\bgomb|hover|\bui\b|animaci|"
+            r"szerver|\blog(ok|okat|ot|ban)\b|lekerdez|traceback|nem mukodik|nem megy\b",
+    "math": r"\bmatek|matematik|\bmath\b|oldd meg|\bsolve\b|egyenlet|\bequation\b|bizonyits|\bproof|\bprove\b|"
+            r"integral|deriv|matrix|sajatertek|eigenvalue|valoszinuseg|probability|szamold ki|\bcalculate\b|"
+            r"hatarertek|\blimit\b|\bmetrikus ter|\bteruletu?\b|\bkerulet|haromszog|\bhatszog|\bsugaru|\bsin\b|"
+            r"\bcos\b|\blog2?\(|\d ?% of \d|mennyi \d|\d (szer|szor|plusz|minusz|osztva)|\bprim\b|primszam|\bprime\b|"
+            r"lemma|\bradian|negyzete|gyoke|square root|szazalek|percent|\bszoras|variancia|\bvariance\b|standard deviation|"
+            r"\bsquared\b|\bcubed\b|(?<![a-z0-9])\d+(\.\d+)?\s*[-+*/^]\s*\d+(\.\d+)?(?![a-z0-9])|"
+            r"(?<![a-z0-9])\d+\s?[a-z]\s*[-+*/=]\s*\d",
+    "study": r"egyetemi|jegyzet|eloadas|vizsga|\bzh\b|kollokvium|tantargy|szakdolgozat|diplomamunka|\btetel|egyetem|"
+             r"felev|kurzus|foglald ossze|konspektus|flashcard|tanulokartya|tankonyv|dolgozat|felelet|\btananyag|"
+             r"hazi feladat|revision plan|kerdezz (ki|tolem)|bemagol|\buniversity\b|\blecture\b|\bexam\b|midterm|\bcourse\b|\bthesis\b|"
+             r"\bsemester\b|\bsummari[sz]e\b|study notes",
+    "research": r"legfrissebb|legujabb|legutobbi (kiadas|verzio)\w*|aktualis|\bma (van|a|az|mennyi)\b|\bmegjelent|"
+                r"\bmikor jon ki|van mar (uj|ismert|elerheto)|tamogat(jak|ja|ott) (e |meg|mar)|\bmai\b|jelenleg|"
+                r"hirek|\bnews\b|latest|\bcurrently?\b|arfolyam|mennyibe kerul|\bholnap (lesz|varhato)|milyen ido|"
+                r"\btomorrow\b|\btoday\b|idojaras|\bweather\b|hany fok|\bara\b|\bprice\b|exchange rate|"
                 r"ki (a|az) (jelenlegi )?\w+ (elnoke|vezerigazgatoja|miniszterelnoke)|who is the current \w+|"
-                r"\bthis (week|month|year)\b|\bezen a heten\b|\bidei\b|\bcost\b|how much (does|is|do|can)|\bright now\b|"
-                r"milyen ido lesz|" + RESEARCH_REQUEST_RE,
+                r"\bthis (week|month|year)\b|\bezen a heten\b|\bidei\b|\bcost\b|how much (does|is|do|can)|"
+                r"\bright now\b|\bki nyert|friss hir|mikor indul|" + RESEARCH_REQUEST_RE,
     "qa": r"^(mi|mik|ki|kik|mikor|hol|miert|hogyan|hany|melyik|mennyi|what|who|when|where|why|how|is|are|does|do)\b|"
           r"magyarazd|mit jelent|mi az a|\bexplain|what (does|is)|what's the difference|kulonbseg|difference between|"
-          r"szerinted|jobb mint|better than|hogy(an)? tudom|\bshould i\b|how (do|can) i\b",
-    "general": r"\birj\b|keszits|tervezd|szervezd|rendezd|\blista|e-?mail|\blevel|mappa|fajl|jegyzokonyv|"
-               r"\bwrite\b|\bcreate\b|\bplan\b|\borganize\b|\blist\b|\bfolder\b|\bfile\b|\bdocument\b|\bletter\b|"
-               r"\bnote\b|\bemail\b|\bdraft\b|\btranslate\b|forditsd|\bprezentac|\bpresentation\b|\btablazat|spreadsheet|"
-               r"kuldj|uzenet|\bsend\b|\bmessage\b|\bslack\b|csatorna",
+          r"szerinted|jobb mint|better than|hogy(an)? (tudom|lesz|mukod\w*|epul\w*|tanul\w*|lehet)|miben mas|"
+          r"mire (jo|valo|hasznal)|mondd? el|mesel|melyik a jobb|melyiket valassz|\bshould i\b|how (do|can) i\b|"
+          r"hogy van az|mit gondolsz",
+    "general": r"\birj\b|fogalmaz|helyesiras|\bford(its?d)? le\b|\bvers(et|ike)?\b|level(et|e)\b|lefordit|\bleforditan|udvarias|meghivo|onelet|"
+               r"motivacios|kiadasai|beosztas|menetrend|program(ot|ja)? a hetveg|bevasarl|\butazas|\bunnep|"
+               r"\bszuletesnap|\beskuvo|\bbeszedet|\bszoveget|\bmenuterv|\bnevotlet|\breadme|\blicen[cs]e\b|"
+               r"\breply with|\bsay\b|keszits|tervezd|szervezd|rendezd|\blista|e-?mail|\blevel|mappa|fajl|"
+               r"jegyzokonyv|\bwrite\b|\bcreate\b|\bplan\b|\borganize\b|\blist\b|\bfolder\b|\bfile\b|\bdocument\b|"
+               r"\bletter\b|\bnote\b|\bemail\b|\bdraft\b|\btranslate\b|forditsd|\bprezentac|\bpresentation\b|"
+               r"\btablazat|spreadsheet|kuldj|uzenet|\bsend\b|\bmessage\b|\bslack\b|csatorna",
 }
 # "Look into it" is also what one says about a bug: it counts as research only when no code or test word is in the prompt.
 RESEARCH_SOFT_RE = (r"\bnez[zd]? utana|\butananez|\bkeress ra\b|\blook (it |this |that )?up\b|\blook into\b|"
                     r"\bfind out (about|more|what|who|when|where|how (much|many))\b")
-# Extra weight: "what is a/an X" and "the difference between X and Y" are defining questions and outrank the tech
-# words they name. "what is THE latest ..." is research, so the pattern stays this narrow.
+# Extra weight: a defining question outranks the tech words it names, a test the code it tests. "What is THE latest ..."
+# is research, so the pattern stays this narrow.
 LOCAL_TASK_STRONG_RE = {
-    "qa": r"mi az a|what is (a|an)\b|mi a kulonbseg|difference between",
+    "qa": r"mi az a|what is (a|an)\b|mi a kulonbseg|miben mas|difference between|\bshould i\b|"
+          r"\berdemes\b|elonye|pros and cons|szerinted (jobb|tenyleg|melyik|mi)",
+    "test": r"teszt(et|eket|je|jei|jet|jeit)\b|^\W*(verify|ellenorizd|probald)\b|\b(write|add|fix) [^.\n]{0,30}\btests?\b",
 }
 # Tie-break order.
 LOCAL_PRIORITY = ["test", "math", "study", "research", "code", "qa", "general"]
@@ -332,13 +360,14 @@ def local_answers(prompt):
     t = lang.fold(prompt)
     scores = {k: len(re.findall(p, t)) for k, p in LOCAL_TASK_RE.items()}
     for k, p in LOCAL_TASK_STRONG_RE.items():
-        scores[k] += len(re.findall(p, t))
+        scores[k] += 2 * len(re.findall(p, t))
     if not scores["code"] and not scores["test"]:
-        scores["research"] += len(re.findall(RESEARCH_SOFT_RE, t))
+        scores["research"] += 2 * len(re.findall(RESEARCH_SOFT_RE, t))
+    scores["code"] += len(re.findall(LOCAL_APP_RE, t))
     ranked = sorted(LOCAL_PRIORITY, key=lambda k: (-scores[k], LOCAL_PRIORITY.index(k)))
     top, second = ranked[0], ranked[1]
-    if scores[top] == 0:
-        task, conf = "general", 0.3
+    if scores[top] == 0:  # the hosts are coding tools: a prompt that names nothing known is about the program at hand
+        task, conf = "general" if is_destructive(prompt) else "code", 0.3
     else:
         task, conf = top, min(0.9, 0.5 + 0.15 * (scores[top] - scores[second]))
     if LOCAL_HARD_RE.search(t):
