@@ -5,6 +5,8 @@ change, what changed rather than how; dates are ISO 8601.
 
 ## [Unreleased]
 
+## [3.3.0] – 2026-12-28
+
 ### Added
 - A project page at trirouter.vercel.app with examples, an install guide and a machine-readable llms.txt.
 - `trirouter` and `setup` open with a banner and a status line on a real terminal; pipes and scripts stay plain.
