@@ -1,5 +1,6 @@
 """Tests for the SkillSpector gate: verdicts, quarantine, overrides, cache and the hub wiring."""
 import json
+import os
 
 import pytest
 from skillscan_helpers import REPORTS, all_of, apply_act, make_skills
@@ -73,6 +74,22 @@ def test_cache_skips_unchanged_skills_and_failed_scans(tmp_path, scans):
     assert sorted(scans[3:]) == ["broken", "fine"]
 
 
+def test_a_failed_scan_is_tried_again_the_next_day(tmp_path, scans, monkeypatch):
+    skills = make_skills(tmp_path / ".skills", "broken")
+    skillscan.gate(skills, apply_act, apply=True)
+    skillscan.gate(skills, apply_act, apply=True)
+    monkeypatch.setattr(skillscan, "ERROR_KEPT_S", 0)
+    skillscan.gate(skills, apply_act, apply=True)
+    assert scans == ["broken"] * 2
+
+
+def test_a_linked_skill_is_scanned_at_its_real_folder(tmp_path):
+    """SkillSpector refuses a Windows junction, and trirouter links its own skills into the hub."""
+    (tmp_path / "real").mkdir()
+    P.link_dir(tmp_path / "link", tmp_path / "real")
+    assert skillscan.scan_command("x", tmp_path / "link", "r", llm=False)[2] == os.path.realpath(tmp_path / "real")
+
+
 def test_new_skills_are_scanned_in_parallel_and_reported_once_per_outcome(tmp_path, scans, monkeypatch, capsys):
     import threading
     import time
@@ -132,7 +149,7 @@ def test_missing_scanner_links_everything_with_a_warning(tmp_path, monkeypatch, 
 
 def test_static_scan_by_default():
     static = skillscan.scan_command("skillspector", "/s", "/r.json", llm=False)
-    assert static[:3] == ["skillspector", "scan", "/s"] and "--no-llm" in static
+    assert static[:3] == ["skillspector", "scan", os.path.realpath("/s")] and "--no-llm" in static
     assert "--no-llm" not in skillscan.scan_command("skillspector", "/s", "/r.json", llm=True)
 
 

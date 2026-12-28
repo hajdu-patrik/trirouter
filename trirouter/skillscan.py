@@ -93,7 +93,8 @@ def fingerprint(skill_dir):
 
 
 def scan_command(exe, skill_dir, report, llm):
-    return [exe, "scan", str(skill_dir), "--format", "json", "--output", str(report)] + ([] if llm else ["--no-llm"])
+    """The real folder: SkillSpector refuses a Windows junction."""
+    return [exe, "scan", os.path.realpath(skill_dir), "--format", "json", "--output", str(report)] + ([] if llm else ["--no-llm"])
 
 
 def run_scan(exe, skill_dir, llm):
@@ -139,14 +140,18 @@ def _progress(done, total):
         print(f"\r  scanned {done}/{total}", end="\n" if done == total else "", flush=True)
 
 
+ERROR_KEPT_S = 86400  # a scan can fail after ten minutes, so not at every run; its cause may be gone tomorrow
+
+
 def verdicts(skills, exe, version, llm, cache, cache_errors=True):
-    """{name: result}, cached per content hash, scanner version and scan mode (failed scans too unless
-    `cache_errors` is False). Each scan is its own process, so new or changed skills run P.WORKERS at a time."""
+    """{name: result}, cached per content hash, scanner version and scan mode (a failed scan for a day, not
+    at all with `cache_errors` False). Each scan is its own process, so new or changed skills run P.WORKERS at a time."""
     out, todo = {}, []
     for s in skills:
         key = f"{fingerprint(s)}:{version}:{'llm' if llm else 'static'}"
         hit = cache.get(s.name)
-        if hit and hit.get("key") == key and (cache_errors or "error" not in (hit.get("result") or {})):
+        failed = hit and "error" in (hit.get("result") or {})
+        if hit and hit.get("key") == key and (not failed or (cache_errors and time.time() - hit.get("at", 0) < ERROR_KEPT_S)):
             out[s.name] = dict(hit["result"], accepted=hit.get("accepted", False))
         else:
             todo.append((s, key))
@@ -162,7 +167,7 @@ def verdicts(skills, exe, version, llm, cache, cache_errors=True):
             (s, key), (result, cacheable) = futures[future], future.result()
             out[s.name] = result
             if cacheable and (cache_errors or "error" not in result):
-                cache[s.name] = {"key": key, "result": result}
+                cache[s.name] = {"key": key, "result": result, **({"at": int(time.time())} if "error" in result else {})}
             _progress(done, len(todo))
     print(f"skillscan: scanned in {time.monotonic() - started:.0f} s")
     return out
