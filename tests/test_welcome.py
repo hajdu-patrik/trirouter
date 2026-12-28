@@ -77,7 +77,11 @@ def test_welcome_says_whether_setup_has_run(monkeypatch, capsys):
     monkeypatch.setattr(banner, "render", lambda status: status)
     cli.welcome()
     assert "Not set up yet" in capsys.readouterr().out
-    P.atomic_write(integ.SHIM_HOOK, "shim")
+    P.atomic_write(integ.SHIM_HOOK, "shim")  # it stays after an uninstall: the hooks decide
+    cli.welcome()
+    assert "Not set up yet" in capsys.readouterr().out
+    integ.claude_codex_hooks(P.PATHS["claude_settings"], "claude", integ.Writer(True))
+    capsys.readouterr()
     cli.welcome()
     assert "built-in local model" in capsys.readouterr().out
 

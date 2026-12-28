@@ -104,7 +104,7 @@
           {"@type": "Question", "name": "Does trirouter slow my prompts down?",
            "acceptedAnswer": {"@type": "Answer", "text": "The local decision takes a moment. A JEV call gives up after 1.2 seconds by default, and then the local classifier decides. trirouter daemon enable serves the Claude Code hooks from one resident process, so no Python start is needed per prompt."}},
           {"@type": "Question", "name": "How do I remove trirouter?",
-           "acceptedAnswer": {"@type": "Answer", "text": "Run trirouter uninstall. It removes the hooks, the MCP entries, remote access and the trirouter command. Your skills stay in ~/.skills."}}
+           "acceptedAnswer": {"@type": "Answer", "text": "Run trirouter uninstall. It removes the hooks, the MCP entries, the worker agents, remote access and the trirouter command. Your skills stay in ~/.skills."}}
         ]
       }
     ]
@@ -306,7 +306,7 @@ python3 install.py</code></pre></div></div></li>
     <details><summary>Can I override a decision?</summary><p>Yes. Start or end a prompt with <code>#haiku</code>, <code>#sonnet</code>, <code>#opus</code>, <code>#fable</code>, <code>#codex</code> or <code>#antigravity</code> in Claude Code, or with <code>#fast</code>, <code>#main</code> or <code>#deep</code> in Codex and Antigravity. To switch the router off in one tool, run <code>trirouter providers disable codex</code>.</p></details>
     <details><summary>Does it work with Kimi, DeepSeek, GLM or a local model?</summary><p>Yes. Kimi Code CLI is a supported tool, and trirouter recognises Kimi, DeepSeek, GLM or a local model (Ollama, LM Studio) behind Claude Code or Codex. There it sets the effort level, or thinking on or off, and the number of agents for that model instead of choosing a Claude or GPT model. The <a href="https://github.com/hajdu-patrik/trirouter/blob/main/docs/other-models.md">setup guide</a> has the settings for each vendor.</p></details>
     <details><summary>Does it slow my prompts down?</summary><p>The local decision takes a moment. A JEV call gives up after 1.2 seconds by default, and then the local classifier decides. <code>trirouter daemon enable</code> serves the Claude Code hooks from one resident process, so no Python start is needed per prompt.</p></details>
-    <details><summary>How do I remove it?</summary><p>Run <code>trirouter uninstall</code>. It removes the hooks, the MCP entries, remote access and the <code>trirouter</code> command. Your skills stay in <code>~/.skills</code>. Something wrong? Run <code>trirouter doctor</code> and open an issue on <a href="https://github.com/hajdu-patrik/trirouter/issues">GitHub</a>.</p></details>
+    <details><summary>How do I remove it?</summary><p>Run <code>trirouter uninstall</code>. It removes the hooks, the MCP entries, the worker agents, remote access and the <code>trirouter</code> command. Your skills stay in <code>~/.skills</code>. Something wrong? Run <code>trirouter doctor</code> and open an issue on <a href="https://github.com/hajdu-patrik/trirouter/issues">GitHub</a>.</p></details>
   </section>
 
   <div class="end">

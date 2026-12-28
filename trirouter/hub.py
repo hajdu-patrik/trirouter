@@ -34,10 +34,21 @@ LINK = {"catalog_only": ()}
 CHOOSE = lambda items: None  # noqa: E731 - the installer's quarantine question: names to quarantine, None: nobody to ask
 
 
+FAILED = []  # what could not be done in this run
+
+
+def fail(msg):
+    FAILED.append(msg)
+    print(f"[FAIL] {msg}")
+
+
 def act(msg, fn=None):
     print(("[DO]  " if APPLY else "[DRY] ") + msg)
     if APPLY and fn:
-        fn()
+        try:
+            fn()
+        except OSError as exc:  # one folder that cannot be changed must not stop the rest
+            fail(f"{msg}: {exc}")
 
 
 def target_of(p):
@@ -58,19 +69,18 @@ def _first_hop(link):
 
 
 def owned(link):
-    """A junction we created: it points into the hub or into the repo's skills/."""
+    """A link we created: it points to the skill of its own name in the hub or in the repo's skills/. Any other link
+    into the hub is the user's."""
     if not P.is_link(link):
         return False
-    t = target_of(link)
-    if t is None:
+    link, target, hop = Path(link), target_of(link), _first_hop(link)
+    if target is None:
         return False
-    if _first_hop(link).parent == target_of(HUB):  # the hub skill is itself a link, so realpath ends outside the hub
-        return True
-    for base in (target_of(HUB), target_of(REPO_SKILLS)):
-        # path containment, not a string prefix: ~/.skills-old is not inside ~/.skills
-        if base is not None and (t == base or base in t.parents):
-            return True
-    return catalog.is_bundled(t, REPO_SKILLS)  # a moved clone's
+    if hop.name == link.name and hop.parent == target_of(HUB):  # a bundled skill there is a link itself: realpath
+        return True                                             # ends outside the hub
+    if target.name != link.name:
+        return False
+    return target.parent in (target_of(HUB), target_of(REPO_SKILLS)) or catalog.is_bundled(target, REPO_SKILLS)  # a moved clone's
 
 
 def _norm_parts(path):
@@ -142,7 +152,11 @@ def cmd_migrate():
         def move(d=d, dest=dest):
             HUB.mkdir(parents=True, exist_ok=True)
             shutil.move(str(d), str(dest))
-            P.link_dir(d, dest)
+            try:
+                P.link_dir(d, dest)
+            except OSError:  # without the link the tool would lose its skill
+                shutil.move(str(dest), str(d))
+                raise
         act(f"move {d} -> {dest} (+ junction back)", move)
     print(f"migrate: {len(movable)} skill folder(s) {'moved' if APPLY else 'would be moved'}")
 
@@ -150,6 +164,9 @@ def cmd_migrate():
 def cmd_link():
     for d in repo_skills():
         ensure_link(HUB / d.name, d, f"hub <- repo '{d.name}'")
+    for link in HUB.iterdir() if HUB.is_dir() else []:
+        if owned(link) and not link.exists():
+            act(f"remove the link to a skill trirouter no longer ships {link}", lambda link=link: P.unlink_dir(link))
     blocked = _scan_hub_skills()
     names = _link_hub_skills(blocked)
     _drop_stale_links(names)
@@ -184,6 +201,7 @@ def catalog_only_matches(patterns):
 
 def _link_hub_skills(blocked=frozenset()):
     names = set()
+    claude_is_hub, codex_is_hub = (target_of(d) == target_of(HUB) for d in (CLAUDE_SKILLS, CODEX_SKILLS))
     skipped = {s.name for s in _catalog_only_skills(catalog.parse_patterns(LINK.get("catalog_only")))}
     # a dry run has not linked the repo skills into the hub yet: plan their tool links too
     pending = [] if APPLY else [HUB / d.name for d in repo_skills()]
@@ -192,16 +210,18 @@ def _link_hub_skills(blocked=frozenset()):
         if s.name in names or s.name in blocked or s.name in skipped:
             continue
         names.add(s.name)
-        if "claude" in PROVIDERS:
+        if "claude" in PROVIDERS and not claude_is_hub:
             ensure_link(CLAUDE_SKILLS / s.name, s, "claude")
-        if "codex" in PROVIDERS or "kimi" in PROVIDERS:  # Kimi Code reads ~/.agents/skills too
+        if ("codex" in PROVIDERS or "kimi" in PROVIDERS) and not codex_is_hub:  # Kimi Code reads ~/.agents/skills too
             ensure_link(CODEX_SKILLS / s.name, s, "codex")
     return names
 
 
 def _drop_stale_links(names):
+    seen = {target_of(HUB)}  # a tool's folder may be a link to the hub or to another tool's
     for base in (CLAUDE_SKILLS, CODEX_SKILLS, LEGACY_CODEX_SKILLS):
-        links = base.iterdir() if base.is_dir() else []
+        links = list(base.iterdir()) if base.is_dir() and target_of(base) not in seen else []
+        seen.add(target_of(base))
         for link in links:
             if owned(link) and (base == LEGACY_CODEX_SKILLS or link.name not in names or not link.exists()):
                 act(f"remove stale/legacy link {link}", lambda link=link: P.unlink_dir(link))
@@ -209,18 +229,19 @@ def _drop_stale_links(names):
 
 def _register_hub_with_antigravity():
     """Absolute paths only: agy 1.2.9 rejects "~/.skills" at runtime, despite its docs."""
-    cfg = P.read_json(AGY_SKILLS_JSON, None, kind=dict) if AGY_SKILLS_JSON.exists() else {}
-    if cfg is None:
-        print(f"[FAIL] {AGY_SKILLS_JSON}: invalid JSON - fix manually")
+    cfg = P.read_json(AGY_SKILLS_JSON, None, encoding="utf-8-sig", kind=dict) if AGY_SKILLS_JSON.exists() else {}
+    entries = (cfg.get("entries") or []) if cfg is not None else None
+    if not isinstance(entries, list):
+        fail(f"{AGY_SKILLS_JSON}: not a JSON object with an \"entries\" list - fix it, then re-run")
         return
-    entries = cfg.get("entries", [])
     repo_path = str(REPO_SKILLS).replace("\\", "/")
     hub_path = str(HUB).replace("\\", "/")
+
+    def ours(entry):
+        path = str(entry.get("path", "")) if isinstance(entry, dict) else ""
+        return path in (repo_path, hub_path, "~/.skills") or _is_checkout_skills_dir(path)
     # The repo's skills/ is listed too: agy does not follow directory junctions inside an entry.
-    kept = [e for e in entries if e.get("path") not in (repo_path, "~/.skills", hub_path)
-            and Path(os.path.expanduser(str(e.get("path", "")))).exists()
-            and not (_is_checkout_skills_dir(str(e.get("path", "")))
-                     and _norm_parts(e.get("path", "")) != _norm_parts(repo_path))]
+    kept = [e for e in entries if not ours(e)]
     new_entries = kept + [{"path": hub_path}, {"path": repo_path}]
     if new_entries != entries:
         cfg["entries"] = new_entries
@@ -358,28 +379,59 @@ def _write_codex_agents(plan):
                                 f"developer_instructions = {json.dumps(body)}\n")
         block += [f"[agents.{name}]", f"description = {json.dumps(desc)}",
                   f"config_file = {json.dumps(str(path).replace(chr(92), '/'))}", ""]
-    want = {a[1] for a in plan}
-    _remove_stale(CODEX_AGENTS, "*.toml", want, "codex role")
     block.append(TOML_END)
+    _set_codex_roles({a[1] for a in plan}, "\n".join(block) + "\n")
+
+
+def _set_codex_roles(names, block):
+    """Codex's role files and the [agents.*] block for exactly these names; an empty block removes it."""
     cfg = CODEX_CONFIG.read_text(encoding="utf-8") if CODEX_CONFIG.exists() else ""
-    new_cfg = _with_agents_block(cfg, "\n".join(block) + "\n")
+    new_cfg = _with_agents_block(cfg, block, names)  # first: it tells the user's roles from ours by their files
+    _remove_stale(CODEX_AGENTS, "*.toml", names, "codex role")
     if new_cfg != cfg:
-        act(f"{CODEX_CONFIG}: update [agents.*] block ({len(want)} roles)",
-            lambda: P.write_backed_up(CODEX_CONFIG, new_cfg))
+        crlf = b"\r\n" in CODEX_CONFIG.read_bytes() if cfg else False
+        act(f"{CODEX_CONFIG}: {'update' if block else 'remove'} [agents.*] block ({len(names)} roles)",
+            lambda: P.write_backed_up(CODEX_CONFIG, new_cfg, newline="\r\n" if crlf else None))
 
 
-def _with_agents_block(cfg, new_block):
+_ROLE_RE = re.compile(r"""\[agents\.["']?([^\]"'.]+)""")
+_ROLE_FILE_RE = re.compile(r"""(?m)^[ \t]*config_file[ \t]*=[ \t]*["'](.+?)["']""")
+
+
+def _is_our_role(table, names):
+    """A [agents.*] table we wrote: a planned name, or a role file of ours (a generated one, or one already removed)."""
+    role = _ROLE_RE.match(table)
+    if not role:
+        return False
+    path = _ROLE_FILE_RE.search(table)
+    if role.group(1) in names or not path:
+        return role.group(1) in names
+    path = Path(path.group(1))
+    if path.name != f"{role.group(1)}.toml" or _norm_parts(path.parent) != _norm_parts(CODEX_AGENTS):
+        return False
+    return not path.exists() or GEN_MARK in path.read_text(encoding="utf-8", errors="replace")
+
+
+def _with_agents_block(cfg, new_block, names=()):
     # match the marker by its stable prefix: older versions wrote a different hint after it
     pattern = re.compile(r"# >>> trirouter agents[^\n]*\n.*?" + re.escape(TOML_END) + r"\n?", re.S)
     old = pattern.search(cfg)
     if not old:
-        return cfg.rstrip("\n") + "\n\n" + new_block
+        return cfg.rstrip("\n") + "\n\n" + new_block if new_block else cfg
     # Codex appends its own tables (e.g. [hooks.state] = the user's hook trust) at the end of the
-    # file, which can land INSIDE our block: keep every non-[agents.*] table, re-emitted after it.
+    # file, which can land INSIDE our block, as can a role of the user's: re-emitted after it.
     tables = re.split(r"(?m)^(?=\[)", old.group(0).replace(TOML_END, ""))
-    foreign = "".join(t for t in tables if t.startswith("[") and not t.startswith("[agents.")).strip("\n")
+    foreign = "".join(t for t in tables if t.startswith("[") and not _is_our_role(t, names)).strip("\n")
     new_cfg = cfg[:old.start()] + new_block + cfg[old.end():]
     return new_cfg.rstrip("\n") + "\n\n" + foreign + "\n" if foreign else new_cfg
+
+
+def remove_agents():
+    """Uninstall: every generated worker agent and Codex's block of roles."""
+    _remove_stale(CLAUDE_AGENTS, "*.md", (), "agent")
+    _set_codex_roles((), "")
+    _remove_stale(AGY_AGENTS, "*/agent.md", (), "antigravity agent",
+                  name_of=lambda f: f.parent.name, remove=_remove_agent_folder)
 
 
 def catalog_only_setting():

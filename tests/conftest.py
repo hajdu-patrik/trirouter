@@ -116,3 +116,31 @@ def scans(tmp_path, monkeypatch):
         return dict(REPORTS[skill_dir.name], llm_available=llm)
     monkeypatch.setattr(skillscan, "run_scan", fake)
     return calls
+
+
+@pytest.fixture
+def machine(tmp_path, monkeypatch):
+    """A hub with Google and other skills, one bundled skill, empty tool folders, a temp state folder."""
+    from skillscan_helpers import GOOGLE, OTHERS, make_skill
+    from trirouter import catalog, hub, platforms as P, skillscan
+    hub_dir, repo, claude, codex = tmp_path / ".skills", tmp_path / "repo-skills", tmp_path / "claude", tmp_path / "codex"
+    for name in GOOGLE + OTHERS:
+        make_skill(hub_dir, name)
+    make_skill(repo, "gke-bundled")  # matches gke-*, but ships with trirouter
+    P.link_dir(hub_dir / "gke-bundled", repo / "gke-bundled")
+    claude.mkdir()
+    codex.mkdir()
+    for name, value in (("HUB", hub_dir), ("REPO_SKILLS", repo), ("CLAUDE_SKILLS", claude), ("CODEX_SKILLS", codex),
+                        ("LEGACY_CODEX_SKILLS", tmp_path / "legacy"), ("PROVIDERS", ("claude", "codex")),
+                        ("APPLY", True), ("SCAN", {"llm": False, "allow": ()}), ("CHOOSE", lambda items: None),
+                        ("LINK", {"catalog_only": ()})):
+        monkeypatch.setattr(hub, name, value)
+    monkeypatch.setattr(skillscan, "find_scanner", lambda: None)
+    monkeypatch.setattr(catalog, "HUB", hub_dir)
+    monkeypatch.setattr(catalog, "CATALOG", hub_dir / "catalog.json")
+    monkeypatch.setattr(catalog, "SOURCES", [(hub_dir, False, catalog.PROVIDERS, None)])
+    monkeypatch.setattr(catalog, "BUNDLED", repo)
+    state = tmp_path / "state"
+    state.mkdir()
+    monkeypatch.setenv("TRIROUTER_HOME", str(state))
+    return tmp_path

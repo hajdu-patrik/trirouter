@@ -278,6 +278,15 @@ def read_json(path, default=None, encoding="utf-8", kind=None):
     return data if kind is None or isinstance(data, kind) else default
 
 
+def encodable(text):
+    """False for a string with half a surrogate pair, which UTF-8 cannot hold."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def read_config(path=None):
     """The user's config.json (the state folder's, or `path`) as a dict: {} when it is missing, broken or not an
     object. A UTF-8 BOM (an editor may add one) is accepted. Never raises."""

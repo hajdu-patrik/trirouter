@@ -206,10 +206,12 @@ def test_owned_is_real_containment(tmp_path, monkeypatch):
     (hub / "a").mkdir(parents=True)
     (old / "b").mkdir(parents=True)
     monkeypatch.setattr(skills_hub, "HUB", hub)
-    P.link_dir(tmp_path / "l1", hub / "a")
-    P.link_dir(tmp_path / "l2", old / "b")
-    assert skills_hub.owned(tmp_path / "l1")
-    assert not skills_hub.owned(tmp_path / "l2")
+    P.link_dir(tmp_path / "a", hub / "a")
+    P.link_dir(tmp_path / "b", old / "b")
+    P.link_dir(tmp_path / "alias", hub / "a")
+    assert skills_hub.owned(tmp_path / "a")
+    assert not skills_hub.owned(tmp_path / "b")
+    assert not skills_hub.owned(tmp_path / "alias")  # we name a link after its skill: this one is the user's
 
 
 def test_agents_for_every_provider_follow_the_model_role(monkeypatch):

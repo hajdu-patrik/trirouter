@@ -328,9 +328,9 @@ _add(key="sync", summary="Bring everything generated from the sources up to date
 _add(key="daemon", summary="The local hook daemon: Claude Code hooks without a Python start per prompt",
      synopsis=("{prog} daemon [status]", "{prog} daemon enable|disable [-n]", "{prog} daemon start|stop"),
      description=(
-         "By default every Claude Code hook starts a Python process (0.3-0.5 s on Windows). With the daemon, Claude Code "
+         "By default every Claude Code hook starts a Python process (about 0.2 s on Windows). With the daemon, Claude Code "
          "sends its hooks as HTTP requests to a token-protected trirouter server on 127.0.0.1 (config.json daemon.port, "
-         "default 47621) that keeps the router and the JEV connection loaded: tens of milliseconds per hook. "
+         "default 47621) that keeps the router and the JEV connection loaded: about 0.05 s per hook. "
          "SessionStart stays a command hook and starts the daemon; if the daemon is down, Claude Code goes on without "
          "router context. The other tools keep command hooks. Subcommands: status (default), enable, disable, "
          "start, stop."),
@@ -421,11 +421,12 @@ _add(key="route", summary="The routing decision for one prompt or sub-task",
      exit_status="0 on success. 2 on a usage error (unknown option, empty prompt). 1 on an unexpected error.",
      see_also=("doctor",))
 
-_add(key="uninstall", summary="Remove hooks, MCP entries, remote access and the trirouter command",
+_add(key="uninstall", summary="Remove hooks, MCP entries, worker agents, remote access and the trirouter command",
      synopsis=("{prog} uninstall [-n]",),
-     description="Removes the router's hooks and MCP entries from Claude Code, Codex, Antigravity and Kimi Code, the remote-access "
-                 "services, the `trirouter` launcher with its PATH entry and the tab completion in your shell "
-                 "profiles. Your skills stay in ~/.skills (and linked). To switch off single tools use "
+     description="Removes the router's hooks, MCP entries and generated worker agents from Claude Code, Codex, Antigravity and "
+                 "Kimi Code, the hook daemon, the remote-access services, the `trirouter` launcher with its PATH entry and "
+                 "the tab completion in your shell profiles. Your skills stay in ~/.skills (and linked); your settings, key "
+                 "and log stay in ~/.trirouter until you delete it. To switch off single tools use "
                  "`{prog} providers disable NAME`.",
      flags=(DRY,), changes="Changes files; preview with --dry-run",
      examples=(("{prog} uninstall --dry-run", "show what would be removed"), ("{prog} uninstall", "remove it")),

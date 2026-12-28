@@ -1,45 +1,10 @@
 """Catalog-only skills: hub skills kept out of Claude's and Codex's skill folders, served by the router instead."""
 import json
 
-import pytest
+from skillscan_helpers import GOOGLE, OTHERS, make_skill
+from trirouter import catalog, core, hub, platforms as P, sync
 
-from trirouter import catalog, core, hub, platforms as P, skillscan, sync
-
-GOOGLE = ("gke-basics", "google-cloud-waf-security", "cloud-run-basics")
-OTHERS = ("pdf", "finding-google-skills")
 ALL_TOOLS = ["claude", "codex", "antigravity", "kimi"]
-
-
-def make_skill(root, name, description="test"):
-    (root / name).mkdir(parents=True, exist_ok=True)
-    (root / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {description}\n---\n", encoding="utf-8")
-    return root / name
-
-
-@pytest.fixture
-def machine(tmp_path, monkeypatch):
-    """A hub with Google and other skills, one bundled skill, empty tool folders, a temp state folder."""
-    hub_dir, repo, claude, codex = tmp_path / ".skills", tmp_path / "repo-skills", tmp_path / "claude", tmp_path / "codex"
-    for name in GOOGLE + OTHERS:
-        make_skill(hub_dir, name)
-    make_skill(repo, "gke-bundled")  # matches gke-*, but ships with trirouter
-    P.link_dir(hub_dir / "gke-bundled", repo / "gke-bundled")
-    claude.mkdir()
-    codex.mkdir()
-    for name, value in (("HUB", hub_dir), ("REPO_SKILLS", repo), ("CLAUDE_SKILLS", claude), ("CODEX_SKILLS", codex),
-                        ("LEGACY_CODEX_SKILLS", tmp_path / "legacy"), ("PROVIDERS", ("claude", "codex")),
-                        ("APPLY", True), ("SCAN", {"llm": False, "allow": ()}), ("CHOOSE", lambda items: None),
-                        ("LINK", {"catalog_only": ()})):
-        monkeypatch.setattr(hub, name, value)
-    monkeypatch.setattr(skillscan, "find_scanner", lambda: None)
-    monkeypatch.setattr(catalog, "HUB", hub_dir)
-    monkeypatch.setattr(catalog, "CATALOG", hub_dir / "catalog.json")
-    monkeypatch.setattr(catalog, "SOURCES", [(hub_dir, False, catalog.PROVIDERS, None)])
-    monkeypatch.setattr(catalog, "BUNDLED", repo)
-    state = tmp_path / "state"
-    state.mkdir()
-    monkeypatch.setenv("TRIROUTER_HOME", str(state))
-    return tmp_path
 
 
 def test_a_hub_skill_cannot_answer_for_another_one(machine):

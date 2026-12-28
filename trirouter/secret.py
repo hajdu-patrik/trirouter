@@ -132,7 +132,7 @@ def write_config(path, cfg):
     """config.json: keys protected where the system can, atomic and owner-only from the start. A file that is not a
     JSON object (whose settings the caller could not read) is first kept as config.json.corrupt."""
     path = Path(path)
-    if path.exists() and P.read_json(path, kind=dict) is None:
+    if path.exists() and P.read_json(path, encoding="utf-8-sig", kind=dict) is None:
         keep = path.with_name(path.name + ".corrupt")
         try:
             P.atomic_write(keep, path.read_bytes(), mode=0o600)

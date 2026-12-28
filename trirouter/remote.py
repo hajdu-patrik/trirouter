@@ -67,7 +67,11 @@ def folders_saved():
 def save_folder(name, workdir):
     """Adds the folder, or moves the one with the same name (case-insensitive) to `workdir`."""
     cfg = load_config()
-    rest = [f for f in folders_saved() if f["name"].lower() != name.lower()]
+    folders = folders_saved()
+    rest = [f for f in folders if f["name"].lower() != name.lower()]
+    for f in folders:
+        if f not in rest and f["name"] != name:  # its server is named after the old spelling
+            _remove_claude_key(f["name"])
     cfg["remote_folders"] = rest + [{"name": name, "workdir": str(workdir)}]
     secret.write_config(CONFIG, cfg)
 

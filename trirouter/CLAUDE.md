@@ -19,7 +19,8 @@ Module map, the traps the code does not show, and what was verified about the to
 - `cli.py` runs the commands; `manual.py` is their only definition (parser, help pages, completion, `docs/cli.md`);
   `cliparse.py` validates; `interrupt.py` turns Ctrl+C / Ctrl+D into exit 130; `banner.py` draws the terminal-only banner
   and colours the help pages (`manual.GROUPS` groups the overview).
-- `hub.py` (skills, worker agents), `integrations.py` (hooks, MCP entries, shims, launcher), `skillscan.py` (SkillSpector
+- `hub.py` (skills, worker agents: a link is ours only when it carries the name of the skill it points to, a Codex role only
+  when its file is generated or gone), `integrations.py` (hooks, MCP entries, shims, launcher), `skillscan.py` (SkillSpector
   gate and quarantine), `discovery.py` (daily model check), `remote.py`, `completion.py`, `sync.py`, `doctor.py`,
   `secret.py` (key protection, redaction), `platforms.py` (OS abstraction; `platforms.STATE` is the state folder,
   `TRIROUTER_HOME` in tests).

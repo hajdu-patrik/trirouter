@@ -68,7 +68,8 @@ class Writer:
         self.changes += 1
         print(("[DO]  " if self.apply else "[DRY] ") + f"{label}: {'update' if old is not None else 'create'} {path}")
         if self.apply:
-            P.write_backed_up(path, content)
+            crlf = old is not None and b"\r\n" in path.read_bytes()
+            P.write_backed_up(path, content, newline="\r\n" if crlf else None)
 
     def up_to_date(self, label):
         if not self.quiet:
@@ -83,7 +84,10 @@ class Writer:
         if same:
             self.up_to_date(label)
         else:
-            self.write(path, json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", label)
+            text = json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
+            if not P.encodable(text):  # half an emoji, kept as the escape it was
+                text = json.dumps(cfg, indent=2) + "\n"
+            self.write(path, text, label)
 
 
 def fwd(p):
@@ -106,6 +110,16 @@ def load(path):
     if not isinstance(data, dict):
         raise BadConfig(f"{path} does not contain a JSON object - fix it, then re-run")
     return data
+
+
+def _part(cfg, key, kind, path):
+    """`cfg[key]`, an empty one when it is missing or null; BadConfig for another type, which is not ours to replace."""
+    value = cfg.get(key)
+    if value is None:
+        return kind()
+    if not isinstance(value, kind):
+        raise BadConfig(f"{path}: \"{key}\" is not {'an object' if kind is dict else 'a list'} - fix it, then re-run")
+    return value
 
 
 HOOK_MARKERS = ("trirouter.hooks", ".trirouter/bin/run_hook.py")  # a hook command of ours mentions one of these
@@ -159,8 +173,10 @@ def hook_entry(provider, event, transport="command", token=None):
 
 def _router_hooks(cfg):
     """Every hook entry of ours in a parsed settings.json / hooks.json."""
-    return (h for groups in (cfg.get("hooks") or {}).values() if isinstance(groups, list)
-            for g in groups if isinstance(g, dict) for h in g.get("hooks") or [] if is_router_hook(h))
+    events = cfg.get("hooks")
+    return (h for groups in (events if isinstance(events, dict) else {}).values() if isinstance(groups, list)
+            for g in groups if isinstance(g, dict) and isinstance(g.get("hooks"), list)
+            for h in g["hooks"] if is_router_hook(h))
 
 
 def http_hook_tokens(cfg):
@@ -185,9 +201,12 @@ def has_router_hooks(path):
 
 def _strip_router(groups):
     kept = []
-    for g in groups or []:
-        hs = [h for h in g.get("hooks") or [] if not is_router_hook(h)]
-        if hs:
+    for g in groups:
+        hooks = g.get("hooks") if isinstance(g, dict) else None
+        hs = [h for h in hooks if not is_router_hook(h)] if isinstance(hooks, list) else None
+        if hs is None:  # not a shape of ours: the tool's own business
+            kept.append(g)
+        elif hs:
             kept.append({**g, "hooks": hs})
     return kept
 
@@ -240,7 +259,7 @@ def claude_codex_hooks(path, provider, w, uninstall=False, claude_models=None, t
     """transport "http" or "command" (None: config.json hooks.transport; only Claude has http hooks). claude_models: the
     (main, subagent) model defaults, re-applied in the same write; uninstall removes the values trirouter set."""
     cfg = load(path)
-    hooks = cfg["hooks"] = cfg.get("hooks") or {}
+    hooks = cfg["hooks"] = _part(cfg, "hooks", dict, path)
     wanted = () if uninstall else HOOK_EVENTS[provider]
     transport = transport or core.hook_transport()
     token = None
@@ -250,7 +269,7 @@ def claude_codex_hooks(path, provider, w, uninstall=False, claude_models=None, t
     for event in ROUTER_EVENTS:
         if event not in hooks and event not in wanted:
             continue
-        groups = _strip_router(hooks.get(event))
+        groups = _strip_router(_part(hooks, event, list, path))
         matcher = HOOK_MATCHERS.get((provider, event))
         if event in wanted:
             entry = {"hooks": [hook_entry(provider, event, transport, token)]}
@@ -356,13 +375,15 @@ def _forget_claude_models(cfg, remembered):
 AGY_EVENTS = ("PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation", "Stop")
 
 
+AGY_ROUTER_EVENTS = ("PreInvocation", "Stop")
+
+
 def _strip_router_events(spec):
     """Drops our hooks from the entry; True when that leaves it without any hook."""
     ours = False
-    for event in ("PreInvocation", "Stop"):
-        if event in spec:
-            hooks = spec[event] or []
-            kept = [h for h in hooks if not is_router_cmd(h.get("command"))]
+    for event in AGY_ROUTER_EVENTS:
+        if isinstance(hooks := spec.get(event), list):
+            kept = [h for h in hooks if not is_router_hook(h)]
             ours = ours or len(kept) < len(hooks)
             if kept:
                 spec[event] = kept
@@ -375,8 +396,10 @@ def antigravity_hooks(path, w, uninstall=False):
     cfg = load(path)
     cfg = {name: spec for name, spec in cfg.items() if not (isinstance(spec, dict) and _strip_router_events(spec))}
     if not uninstall:
-        cfg["router"] = {e: [{"type": "command", "command": hook_cmd("antigravity", e), "timeout": 10}]
-                         for e in ("PreInvocation", "Stop")}
+        entry = cfg["router"] = _part(cfg, "router", dict, path)  # the user may have hooks under this name too
+        for e in AGY_ROUTER_EVENTS:
+            entry[e] = [*_part(entry, e, list, path),
+                        {"type": "command", "command": hook_cmd("antigravity", e), "timeout": 10}]
     w.write_json(path, cfg, "antigravity hooks")
 
 
@@ -391,6 +414,18 @@ def _read_toml(path):
         return Path(path).read_text(encoding="utf-8-sig") if Path(path).exists() else ""
     except (OSError, UnicodeDecodeError) as exc:
         raise BadConfig(f"{path} is not readable as UTF-8 ({type(exc).__name__}) - fix it, then re-run") from exc
+
+
+def _write_toml(w, path, new, label):
+    """Refuses a result TOML cannot hold, such as a server the user wrote in another form (Python 3.10 has no parser)."""
+    try:
+        import tomllib
+        tomllib.loads(new)
+    except ImportError:
+        pass
+    except ValueError as exc:
+        raise BadConfig(f"{path}: {label} cannot be written next to what it holds ({exc}) - fix it, then re-run") from exc
+    w.write(path, new, label)
 
 
 def _kimi_hook(table):
@@ -416,45 +451,69 @@ def kimi_router_hooks(path):
 def kimi_hooks(path, w, uninstall=False):
     """The [[hooks]] tables of Kimi Code's config.toml; its other tables and comments are kept as they are."""
     text = _read_toml(path)
-    if re.search(r"(?m)^[ \t]*hooks[ \t]*=", text):  # an inline array: TOML forbids adding [[hooks]] next to it
-        raise BadConfig(f"{path} sets `hooks = [...]` - write them as [[hooks]] tables, then re-run")
     wanted = [] if uninstall else [(e, hook_cmd("kimi", e)) for e in KIMI_EVENTS]
     tables = _TOML_TABLE_RE.split(text)
     if [hook for t in tables if (hook := _kimi_hook(t))] == wanted:
         w.up_to_date("kimi hooks")
         return
+    top = re.split(r"(?m)^[ \t]*\[", text, maxsplit=1)[0]
+    if re.search(r"(?m)^[ \t]*hooks[ \t]*=", top):  # an inline array: TOML forbids adding [[hooks]] next to it
+        raise BadConfig(f"{path} sets `hooks = [...]` - write them as [[hooks]] tables, then re-run")
     kept = "".join(t for t in tables if not _kimi_hook(t)).rstrip("\n")
     block = [f"[[hooks]]\nevent = {json.dumps(e)}\ncommand = {json.dumps(c)}\ntimeout = 10\n" for e, c in wanted]
-    w.write(path, "\n".join(([kept + "\n"] if kept else []) + block), "kimi hooks")
+    _write_toml(w, path, "\n".join(([kept + "\n"] if kept else []) + block), "kimi hooks")
 
 
 def json_mcp(path, label, w, uninstall=False):
     cfg = load(path)
-    servers = cfg["mcpServers"] = cfg.get("mcpServers") or {}
+    servers = _part(cfg, "mcpServers", dict, path)
+    if uninstall and MCP_NAME not in servers:
+        w.up_to_date(label)
+        return
+    cfg["mcpServers"] = servers
     if uninstall:
-        servers.pop(MCP_NAME, None)
+        del servers[MCP_NAME]
     else:
         # MCP clients exec "command" directly, without a shell: never shell-quoted
         servers[MCP_NAME] = {"command": fwd(P.python_exe_windowless()), "args": [fwd(SHIM_MCP)]}
     w.write_json(path, cfg, label)
 
 
+def _toml_name(name):
+    """One part of a table header, bare or quoted."""
+    return rf"""[ \t]*(?:{name}|"{name}"|'{name}')[ \t]*"""
+
+
+# Our [mcp_servers.trirouter] or a table below it. It ends at the next table or comment line: our agents block starts
+# with a comment.
+_CODEX_MCP_RE = re.compile(rf"(?m)^[ \t]*\[{_toml_name('mcp_servers')}\.{_toml_name(MCP_NAME)}(\.[^\]\n]*)?\][ \t]*(?:#.*)?\n?"
+                           r"((?:\n|[ \t]*[^\[#\s].*(?:\n|\Z))*)")
+_CODEX_MCP_KEY_RE = re.compile(r"(?m)^(?=[ \t]*[\w\"'-]+[ \t]*=)")
+
+
+def _codex_mcp_block(old_body):
+    """Our table; what the user set in it (`enabled`, `startup_timeout_sec`) stays."""
+    keys = [k.strip() for k in _CODEX_MCP_KEY_RE.split(old_body) if k.strip()]
+    keys = [k for k in keys if not re.match(r"(?:command|args)[ \t]*=", k)]
+    return "\n".join([f"[mcp_servers.{MCP_NAME}]", f"command = {json.dumps(fwd(P.python_exe_windowless()))}",
+                      f"args = [{json.dumps(fwd(SHIM_MCP))}]", *keys]) + "\n\n"
+
+
 def codex_mcp(path, w, uninstall=False):
     text = _read_toml(path)
-    # The section ends at the next table or comment line (our agents block starts with one); the first one found is
-    # replaced in place, any further one is dropped.
-    pat = re.compile(r"\[mcp_servers\." + re.escape(MCP_NAME) + r"\]\n(?:\n|[^\[#\n].*(?:\n|\Z))*")
-    block = (f'[mcp_servers.{MCP_NAME}]\ncommand = {json.dumps(fwd(P.python_exe_windowless()))}\n'
-             f'args = [{json.dumps(fwd(SHIM_MCP))}]\n\n')
     seen = []
 
-    def replace(_match):
+    def replace(m):
+        if uninstall:
+            return ""
+        if m.group(1):  # a table of the user's below ours, e.g. a tool's approval mode
+            return m.group(0)
         seen.append(1)
-        return block if len(seen) == 1 and not uninstall else ""
-    new = pat.sub(replace, text)
+        return _codex_mcp_block(m.group(2)) if len(seen) == 1 else ""
+    new = _CODEX_MCP_RE.sub(replace, text)
     if not seen and not uninstall:
-        new = (text.rstrip("\n") + "\n\n" if text.strip() else "") + block
-    w.write(path, new, "codex MCP")
+        new = (text.rstrip("\n") + "\n\n" if text.strip() else "") + _codex_mcp_block("")
+    _write_toml(w, path, new, "codex MCP")
 
 
 def claude_desktop_mcp(w, uninstall=False):
@@ -503,7 +562,7 @@ def install(providers=ALL, apply=False, uninstall=False, launcher=True, claude_m
     for step in steps:
         try:
             step()
-        except BadConfig as exc:  # one broken file must not stop the others
+        except (BadConfig, OSError) as exc:  # one broken or locked file must not stop the others
             w.failed += 1
             print(f"[FAIL] {exc}")
     return w

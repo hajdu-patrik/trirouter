@@ -80,6 +80,15 @@ change, what changed rather than how; dates are ISO 8601.
   (setuptools 77 or newer); the test extra needs pytest 9.
 
 ### Fixed
+- `trirouter uninstall` also removes the generated worker agents, Codex's roles and the hook daemon.
+- Setup keeps what you wrote yourself: Codex MCP settings next to ours, your own Codex roles, Antigravity hooks and skill
+  folders, links into `~/.skills` under another name, and Windows line ends.
+- Setup recognises its Codex MCP entry in every TOML spelling and refuses a file it would make invalid.
+- A settings file of an unexpected shape, or one that is locked, is reported and the other tools are still connected.
+- A tool's skill folder that is itself a link to the hub or to another tool's folder keeps its skills.
+- `trirouter skills` leaves a switched-off tool alone, and failed links, purges and unknown remote folders are reported.
+- On macOS, tab completion goes into the login profile you already have instead of a new one that hides it.
+- Tab completion works after a flag whose value is a separate word.
 - A secret that sits where a long paste or prompt is cut no longer reaches JEV half masked, and an access key with a line
   break is refused instead of showing up in an error text.
 - A prompt that starts with a file path or `//` is routed; only a real slash command is skipped.

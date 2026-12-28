@@ -39,6 +39,11 @@ def value_flags(key):
     return [f for f in manual.all_flags(manual.COMMANDS[key]) if f.value]
 
 
+def value_flag_names():
+    """The flags whose value may be the next word, over all commands: that word is no command or name."""
+    return sorted({f.long for k in keys() for f in value_flags(k) if not f.optional})
+
+
 def values_of(f):
     """The values offered for a flag: a list's items, the choices its hint names (`on or off`), else every choice."""
     if f.items:
@@ -114,6 +119,7 @@ _trirouter_completion() {{
         w="${{COMP_WORDS[i]}}"
         if (( skip )); then skip=0; continue; fi
         if [[ "$w" == "=" ]]; then skip=1; continue; fi
+        case "$w" in {"|".join(value_flag_names())}) [[ "${{COMP_WORDS[i+1]}}" == "=" ]] || skip=1; continue;; esac
         [[ "$w" == -* ]] && continue
         pos+=("$w")
     done
@@ -206,6 +212,7 @@ _trirouter() {{
     local -a pos opts valopts cmds
     for (( i=2; i<CURRENT; i++ )); do
         w="${{words[i]}}"
+        case "$w" in {"|".join(value_flag_names())}) (( i++ )); continue;; esac
         [[ "$w" == -* ]] && continue
         pos+=("$w")
     done
@@ -286,8 +293,15 @@ def fish_script():
            "function __trirouter_pos -d 'the words before the cursor that are not flags'",
            "    set -l words (commandline -opc)",
            "    set -e words[1]",
+           "    set -l skip 0",
            "    for w in $words",
-           "        string match -q -- '-*' $w; or echo $w",
+           "        if test $skip = 1",
+           "            set skip 0",
+           f"        else if contains -- $w {' '.join(value_flag_names())}",
+           "            set skip 1",
+           "        else if not string match -q -- '-*' $w",
+           "            echo $w",
+           "        end",
            "    end",
            "end",
            "function __trirouter_args -a want -d 'true when the non-flag words so far are exactly WANT'",
@@ -380,7 +394,10 @@ $global:__trirouterCompleter = {{
     $word = "$wordToComplete"
     $before = @($commandAst.CommandElements | Select-Object -Skip 1 |
         Where-Object {{ $_.Extent.EndOffset -lt $cursorPosition }} | ForEach-Object {{ $_.Extent.Text }})
-    $pos = @($before | Where-Object {{ $_ -notlike '-*' }})
+    $takesValue = @({', '.join(P.ps_quote(f) for f in value_flag_names())})
+    $pos = @(for ($i = 0; $i -lt $before.Count; $i++) {{
+        if ($takesValue -contains $before[$i]) {{ $i++ }} elseif ($before[$i] -notlike '-*') {{ $before[$i] }}
+    }})
     $prev = if ($before.Count) {{ $before[-1] }} else {{ '' }}
     $cmd = if ($pos.Count -ge 1) {{ $pos[0] }} else {{ '' }}
     $sub = if ($pos.Count -ge 2) {{ $pos[1] }} else {{ '' }}
@@ -713,11 +730,17 @@ def powershell_profiles():
     return list(dict.fromkeys(found))
 
 
-def profiles(shell):
-    """The profile files a shell's block goes into. bash: ~/.bashrc, but ~/.bash_profile on macOS, whose
-    terminals start login shells that do not read ~/.bashrc."""
+LOGIN_PROFILES = (".bash_profile", ".bash_login", ".profile")  # a login bash reads the first one that exists
+
+
+def profiles(shell, every=False):
+    """The profile files a shell's block goes into (`every`: may be in). bash: ~/.bashrc, but a login profile on macOS,
+    whose terminals start login shells that do not read ~/.bashrc."""
     if shell == "bash":
-        return [P.HOME / (".bash_profile" if P.IS_MAC else ".bashrc")]
+        if not P.IS_MAC:
+            return [P.HOME / ".bashrc"]
+        login = [P.HOME / name for name in LOGIN_PROFILES]
+        return login if every else [next((p for p in login if p.is_file()), login[0])]
     if shell == "zsh":
         return [Path(os.environ.get("ZDOTDIR") or P.HOME) / ".zshrc"]
     if shell == "powershell":
@@ -812,13 +835,17 @@ def remove(apply=True, say=print):
     """Removes the profile blocks and the scripts; returns the number of files changed."""
     changes = 0
     for shell in SHELLS:
-        for prof in profiles(shell) if profile_block(shell) else []:
+        for prof in profiles(shell, every=True) if profile_block(shell) else []:
             try:
                 old, _ = _read(prof)
             except (OSError, UnicodeDecodeError):
                 continue
-            if old is not None and BLOCK_RE.search(old):
-                changes += _write(prof, with_block(old, None), f"{shell} profile", apply, say, backup=True)
+            if old is None or not BLOCK_RE.search(old):
+                continue
+            rest = with_block(old, None)
+            changes += _write(prof, rest, f"{shell} profile", apply, say, backup=True)
+            if apply and not rest and not prof.is_symlink():  # setup created it; an empty one hides ~/.profile on macOS
+                prof.unlink()
         path = script_path(shell)
         if path.is_file():
             changes += 1

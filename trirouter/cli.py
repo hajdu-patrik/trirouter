@@ -256,10 +256,11 @@ def connect(providers, cfg):
     hub.APPLY = not DRY
     scan_settings(cfg, persist=not DRY)
     hub.SCAN["brief"] = True
+    hub.FAILED.clear()
     if "migrate" in STEPS:
         migrate_skills()
     link_hub(brief=True, skills="skills" in STEPS, agents="agents" in STEPS)
-    return w.failed, changes
+    return w.failed + len(hub.FAILED), changes
 
 
 def migrate_skills():
@@ -476,12 +477,15 @@ def setup_completion():
 
 def run_skills():
     found = P.detect(deep=False)
-    hub.PROVIDERS = tuple(p for p, i in found.items() if i["installed"])
+    cfg = load_config()
+    hub.PROVIDERS = tuple(p for p, i in found.items() if i["installed"] and p not in core.disconnected(cfg))
     hub.APPLY = "--apply" in FLAGS and not DRY
-    scan_settings(load_config(), persist=hub.APPLY)
+    scan_settings(cfg, persist=hub.APPLY)
+    hub.FAILED.clear()
     link_hub()
     if not hub.APPLY:
         say(f"\nPreview only. Re-run with --apply to write the changes: {P.command_hint('skills --apply')}")
+    return 1 if hub.FAILED else 0
 
 
 ROUTE_KEYS = ("provider", "model", "effort", "thinking", "agent", "tier", "task", "difficulty", "extra_agents",
@@ -542,7 +546,7 @@ def run_route(argv):
 
 def welcome():
     """The banner; a status line that says whether setup has run. False, and nothing, outside a terminal."""
-    if integrations.SHIM_HOOK.exists():
+    if any(integrations.has_router_hooks(path()) for path in integrations.HOOK_FILES.values()):
         status = f"Active, decisions by: {core.jev_label(load_config())}"
     else:
         status = "Not set up yet: run `python install.py`"
@@ -604,10 +608,11 @@ def add_remote_folder(value):
 
 
 def drop_remote_folder(name):
-    if DRY:
+    known = any(f["name"].lower() == name.lower() for f in remote.folders_saved())
+    if known and DRY:
         say(f"[DRY] would remove remote folder \"{name}\" and stop its server")
         return True
-    if not remote.remove_folder(name):
+    if not known or not remote.remove_folder(name):
         say(f"--remove-folder: no remote folder named {name!r}")
         return False
     say(f"Removed remote folder \"{name}\" and its server")
@@ -644,19 +649,37 @@ def run_remote():
     return 1 if report(remote.setup(name, providers, apply=not DRY, workdir=remote_workdir(cfg), start_session=start)) else 0
 
 
+def forget_connections(cfg):
+    """Nothing is connected any more: a new setup starts with every tool and with command hooks."""
+    before = json.dumps(cfg)
+    cfg.pop("disconnected", None)
+    if isinstance(cfg.get("hooks"), dict):
+        cfg["hooks"].pop("transport", None)
+    if json.dumps(cfg) != before:
+        save_config(cfg)
+
+
 def run_uninstall():
     failed = integrations.install(ALL, apply=not DRY, uninstall=True).failed
+    hub.APPLY = not DRY
+    hub.FAILED.clear()
+    hub.remove_agents()
+    failed += len(hub.FAILED)
     completion.remove(apply=not DRY, say=say)
     if DRY:
         say("[DRY] remote access: would remove the services and stop the daemons")
+        say("[DRY] hook daemon: would stop it")
         say("Dry run: nothing was removed.")
         return 1 if failed else 0
     failed += report(remote.remove())
-    cfg = load_config()
-    if cfg.pop("disconnected", None) is not None:  # nothing is connected any more: a new setup starts afresh
-        save_config(cfg)
+    from . import daemon  # lazy: no other command needs it
+    if not daemon.stop():
+        failed += 1
+        say("[!!]  hook daemon: still running")
+    forget_connections(load_config())
     say("Not everything could be removed: see the [FAIL] / [!!] lines above." if failed else
-        "Hooks, MCP entries and remote access removed. Your skills stay in ~/.skills (and linked).")
+        "Hooks, MCP entries, worker agents and remote access removed. Your skills stay in ~/.skills (and linked), your "
+        "settings, key and log in ~/.trirouter: delete that folder once no open session of a tool uses it any more.")
     return 1 if failed else 0
 
 
@@ -685,7 +708,7 @@ def reconnect(names):
     failed = integrations.install(ready, apply=not DRY, launcher=False).failed
     off = [p for p in core.disconnected(cfg) if p not in ready]
     usable = [p for p in ALL if found[p]["installed"] or p in ready]
-    relink_hub(tuple(p for p in usable if p not in off), cfg)
+    failed += relink_hub(tuple(p for p in usable if p not in off), cfg)
     if cfg.get("remote_name"):
         failed += report(remote.setup(cfg["remote_name"], ready, apply=not DRY, workdir=remote_workdir(cfg)))
     if DRY:
@@ -716,13 +739,15 @@ def save_disconnected(names):
 
 
 def relink_hub(providers, cfg):
-    """Skill links and worker agents for exactly these tools, with the saved scan settings."""
+    """Skill links and worker agents for exactly these tools, with the saved scan settings; how many could not be made."""
     hub.PROVIDERS = providers
     hub.APPLY = not DRY
     scan_settings(cfg, persist=False)
     hub.SCAN["brief"] = True
+    hub.FAILED.clear()
     hub.cmd_link()
     hub.cmd_agents()
+    return len(hub.FAILED)
 
 
 def disconnect(names):
@@ -798,6 +823,9 @@ def quarantine_purge(cfg):
         say("Retention is off (quarantine_days = 0): nothing expires. Use --all to delete everything.")
         return 0
     purged = skillscan.purge_expired(apply=not DRY, days=days, everything=everything)
+    if everything and len(purged) < len(rows):
+        say(f"Not deleted: {len(rows) - len(purged)} of {len(rows)} skill(s), see above.")
+        return 1
     if not purged:
         say("Nothing expired.")
     return 0

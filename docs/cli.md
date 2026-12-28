@@ -31,7 +31,7 @@
 * [learn](#learn) -- Train the local routing model on JEV's past decisions
 * [doctor](#doctor) -- Read-only health report
 * [route](#route) -- The routing decision for one prompt or sub-task
-* [uninstall](#uninstall) -- Remove hooks, MCP entries, remote access and the trirouter command
+* [uninstall](#uninstall) -- Remove hooks, MCP entries, worker agents, remote access and the trirouter command
 * [help](#help) -- Show the manual of a command
 
 ## Getting started
@@ -467,7 +467,7 @@ trirouter daemon enable|disable [-n]
 trirouter daemon start|stop
 ```
 
-By default every Claude Code hook starts a Python process (0.3-0.5 s on Windows). With the daemon, Claude Code sends its hooks as HTTP requests to a token-protected trirouter server on 127.0.0.1 (config.json daemon.port, default 47621) that keeps the router and the JEV connection loaded: tens of milliseconds per hook. SessionStart stays a command hook and starts the daemon; if the daemon is down, Claude Code goes on without router context. The other tools keep command hooks. Subcommands: status (default), enable, disable, start, stop.
+By default every Claude Code hook starts a Python process (about 0.2 s on Windows). With the daemon, Claude Code sends its hooks as HTTP requests to a token-protected trirouter server on 127.0.0.1 (config.json daemon.port, default 47621) that keeps the router and the JEV connection loaded: about 0.05 s per hook. SessionStart stays a command hook and starts the daemon; if the daemon is down, Claude Code goes on without router context. The other tools keep command hooks. Subcommands: status (default), enable, disable, start, stop.
 
 **Changes:** Changes nothing by itself; see the subcommands.
 
@@ -657,13 +657,13 @@ trirouter route -- --not-an-option    # text that starts with dashes
 
 ## uninstall
 
-Remove hooks, MCP entries, remote access and the trirouter command.
+Remove hooks, MCP entries, worker agents, remote access and the trirouter command.
 
 ```
 trirouter uninstall [-n]
 ```
 
-Removes the router's hooks and MCP entries from Claude Code, Codex, Antigravity and Kimi Code, the remote-access services, the `trirouter` launcher with its PATH entry and the tab completion in your shell profiles. Your skills stay in ~/.skills (and linked). To switch off single tools use `trirouter providers disable NAME`.
+Removes the router's hooks, MCP entries and generated worker agents from Claude Code, Codex, Antigravity and Kimi Code, the hook daemon, the remote-access services, the `trirouter` launcher with its PATH entry and the tab completion in your shell profiles. Your skills stay in ~/.skills (and linked); your settings, key and log stay in ~/.trirouter until you delete it. To switch off single tools use `trirouter providers disable NAME`.
 
 | Flag | Value | Default | Remembered | Description |
 | --- | --- | --- | --- | --- |

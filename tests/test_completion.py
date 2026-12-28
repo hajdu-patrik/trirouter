@@ -240,7 +240,7 @@ def test_remove_takes_out_the_blocks_and_scripts(home):
     C.install(["bash", "fish", "powershell"], apply=True, say=quiet)
     assert C.remove(apply=True, say=quiet) >= 4
     assert (h / ".bashrc").read_text(encoding="utf-8").strip() == "export A=1"
-    assert C.BEGIN not in ps_profile.read_text(encoding="utf-8")
+    assert not ps_profile.exists()  # setup had created it
     assert not C.installed() and C.remove(apply=True, say=quiet) == 0
 
 
@@ -273,7 +273,7 @@ def test_setup_installs_completion_unless_told_not_to(home, monkeypatch, capsys)
     C.remove(apply=True, say=quiet)
     monkeypatch.setattr(cli, "STEPS", set(cli.manual.STEPS) - {"completion"})
     cli.setup_completion()
-    assert C.BEGIN not in (h / ".bashrc").read_text(encoding="utf-8")
+    assert not (h / ".bashrc").exists()
 
 
 
@@ -302,6 +302,8 @@ t trirouter -
 t trirouter --v
 t trirouter setup --providers claude,c
 t trirouter quarantine restore ""
+t trirouter quarantine --quarantine-days 5 pu
+t trirouter quarantine --quarantine-days = 5 pu
 ''')
     (tmp_path / "home" / "quarantine" / "some-skill").mkdir(parents=True)
     env = {**os.environ, "TRIROUTER_HOME": str(tmp_path / "home")}
@@ -315,6 +317,7 @@ t trirouter quarantine restore ""
     assert lines[6] == "setup providers models skills quarantine remote sync daemon learn doctor route uninstall help"
     assert lines[7] == "--version -V --help -h" and lines[8] == "--version"
     assert lines[9] == "claude,claude claude,codex" and lines[10] == "some-skill"
+    assert lines[11] == lines[12] == "purge"
 
 
 def real_powershell():
@@ -333,7 +336,7 @@ def test_powershell_script_parses_and_completes(tmp_path):
     test.write_text('''param($s)
 . $s
 foreach ($line in @('trirouter mo', 'trirouter models --', 'trirouter models --auto=', 'trirouter quarantine ', 'trirouter -',
-                    'trirouter setup --providers=claude,c', 'trirouter quarantine restore ')) {
+                    'trirouter setup --providers=claude,c', 'trirouter quarantine restore ', 'trirouter quarantine --quarantine-days 5 pu')) {
   $r = TabExpansion2 -inputScript $line -cursorColumn $line.Length
   ($r.CompletionMatches | ForEach-Object CompletionText) -join ' '
 }
@@ -347,7 +350,7 @@ foreach ($line in @('trirouter mo', 'trirouter models --', 'trirouter models --a
     assert out.returncode == 0 and not out.stderr.strip(), out.stderr
     assert out.stdout.splitlines() == ["models", "--discover --auto= --main= --subagent-model= --dry-run --help", "--auto=on --auto=off",
                                        "list restore purge", "--version -V --help -h",
-                                       "claude codex", "some-skill", "models", "Delete expired quarantine entries now"]
+                                       "claude codex", "some-skill", "purge", "models", "Delete expired quarantine entries now"]
 
 
 
