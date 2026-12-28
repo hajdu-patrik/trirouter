@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from hook_helpers import hook_text
-from trirouter import catalog, core, hooks, integrations, platforms as P, queue_state, store
+from trirouter import catalog, core, hooks, integrations, platforms as P, queue_state, safety, store
 
 PAYLOAD = {"prompt": "Refactor the payment service so every external call is retried", "session_id": "s1", "cwd": "/w"}
 
@@ -180,7 +180,7 @@ def test_a_log_can_be_read_while_another_process_appends(tmp_path):
 def test_a_huge_prompt_is_classified_on_its_ends_and_checked_whole():
     big = "hello world " * 100_000 + " then git push --force origin main"
     t0 = time.perf_counter()
-    re.search(core.DESTRUCTIVE_RE, big.lower())  # one pass over the text, at this moment's CPU speed
+    re.search(safety.COMMANDS, big.lower())  # one pass over the text, at this moment's CPU speed
     one_pass = time.perf_counter() - t0
     t0 = time.perf_counter()
     d, text, hit, _ = core.route(big, "claude")

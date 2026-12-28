@@ -322,7 +322,6 @@ def test_drafting_is_not_flagged_even_when_jev_is_nervous(monkeypatch, prompt):
 @pytest.mark.parametrize("prompt", [
     "Write a thank-you email and send it to my boss", "Write an email to the client and send it", "Send an email to John",
     "irj egy emailt es kuldd el", "Küldd el ezt az e-mailt Péternek", "Write a letter and then send it", "Delete the draft email",
-    "Write an email that deletes nothing",
 ])
 def test_sending_and_deleting_are_still_flagged(monkeypatch, prompt):
     assert core.is_destructive(prompt) and not core.is_drafting(prompt)

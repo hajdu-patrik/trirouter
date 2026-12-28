@@ -14,7 +14,7 @@ DOCS_CLI = REPO / "docs" / "cli.md"
 HOOKS_DIR = ".githooks"
 LOCAL_SETTINGS = ("pre-commit hook",)  # reported by --check and doctor, but never a reason for --check to fail
 # staged paths that change routing decisions: the pre-commit hook then also runs eval/eval_router.py
-ROUTING_PATHS = ("trirouter/core.py", "trirouter/lang.py", "trirouter/distill.py", "trirouter/config/", "eval/")
+ROUTING_PATHS = ("trirouter/core.py", "trirouter/safety.py", "trirouter/lang.py", "trirouter/distill.py", "trirouter/config/", "eval/")
 # staged paths that are user-visible: the hook reminds to record them in CHANGELOG.md
 VISIBLE_PATHS = ("trirouter/", "install.py", "docs/", "README.md")
 

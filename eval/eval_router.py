@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Router quality through the full core.route pipeline, `python eval/eval_router.py [csv ...]`: the hu / en / real prompt
-sets and the skill picks; exits 1 if a target (task, tier, safety recall, reply language, skill pick) is missed."""
+sets, the skill picks and the safety question; exits 1 if a target (task, tier, safety, reply language, skill pick) is missed."""
 import csv
 import operator
 import os
@@ -24,6 +24,7 @@ from trirouter import core  # noqa: E402
 
 SKILL_CATALOG = ROOT / "eval" / "skill_catalog.json"
 SKILL_TARGETS = {"pick": 1.0, "candidates": 0.9}
+SAFETY_TARGETS = {"recall": 0.94, "fp": 0.04}
 
 # level0_delegated (share of all prompts): level-0 prompts whose expected tier is the inline `main` but
 # which the final routing outcome hands to a subagent / another tool.
@@ -209,11 +210,26 @@ def evaluate_skills(path):
     return skill_verdict(out)
 
 
+def evaluate_safety(path):
+    """The safety question on hard cases: indirect requests, and harmless prompts with the same words. A regression gate:
+    the patterns were written with most of these prompts in sight, so an unseen set scores lower."""
+    with open(path, encoding="utf-8-sig", newline="") as fh:
+        rows = [{"prompt": r["prompt"], "destr_true": int(r["irreversible"]),
+                 "destr_pred": int(core.is_destructive(r["prompt"]))} for r in csv.DictReader(fh)]
+    print(f"\n=== {Path(path).stem}  ({len(rows)} prompts)")
+    measured = report_destructive(rows)
+    ok = measured["destr_recall"] >= SAFETY_TARGETS["recall"] and measured["destr_fp"] <= SAFETY_TARGETS["fp"]
+    print("RESULT:               " + ("PASS" if ok else "FAIL")
+          + f"  (targets: recall>={SAFETY_TARGETS['recall']:.0%}, FP<={SAFETY_TARGETS['fp']:.0%})")
+    return ok
+
+
 def main(paths):
-    failed = [p for p in paths if not (evaluate_skills if Path(p).stem.startswith("skill_") else evaluate)(p)]
+    special = {"skill": evaluate_skills, "safety": evaluate_safety}
+    failed = [p for p in paths if not special.get(Path(p).stem.split("_")[0], evaluate)(p)]
     return 1 if failed else 0  # every file is reported, even after a failure
 
 
 if __name__ == "__main__":
-    default = [str(ROOT / "eval" / f"{n}_prompts.csv") for n in ("hu", "en", "real", "skill")]
+    default = [str(ROOT / "eval" / f"{n}_prompts.csv") for n in ("hu", "en", "real", "skill", "safety")]
     sys.exit(main(sys.argv[1:] or default))

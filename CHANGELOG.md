@@ -43,6 +43,11 @@ change, what changed rather than how; dates are ISO 8601.
   `--openrouter-key` (use `--jev-token-stdin`); each now says what replaces it.
 
 ### Changed
+- The safety question no longer comes up when a prompt only asks about, builds, fixes or negates a deletion, a payment or a
+  message ("why does the delete button not work?"), and removing code from the repository does not trigger it.
+- The safety question also covers everyday Hungarian and dictated wording, deployments to production, releases, bookings,
+  cancellations, replies, invitations, shared documents and revoked keys.
+- The routing evaluation measures the safety question on its own set of hard prompts.
 - Agents that only stand in for a tool (web-fetch, Explore, claude-code-guide, statusline-setup) are no longer held
   to the subagent budget.
 - Agents that run on the session's model (Plan, custom agents without a pinned model) get the routed worker's model,
