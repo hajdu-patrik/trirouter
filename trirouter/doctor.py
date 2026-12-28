@@ -97,7 +97,7 @@ def report_hooks():
     cs, cx = jload(P.PATHS["claude_settings"]), jload(P.PATHS["codex_hooks"])
     agy = (jload(P.PATHS["agy_hooks"]) or {}).get("router", {})
     missing = [e for e in CLAUDE_EVENTS if not has_hook(cs, e)]
-    line(not missing, "Claude prompt/stop/session hooks",
+    tool_line("claude", not missing, "Claude prompt/stop/session hooks",
          f"missing {', '.join(missing)} - re-run: {P.command_hint('setup --yes')}" if missing else "")
     tool_line("codex", has_hook(cx, "UserPromptSubmit") and has_hook(cx, "Stop"), "Codex UserPromptSubmit + Stop",
               "(trust once: codex -> /hooks)")
@@ -147,6 +147,8 @@ def report_mcp():
     tool_line("antigravity", bool(mcp_entry(jload(P.PATHS["agy_mcp"]))), "Antigravity")
     tool_line("kimi", bool(mcp_entry(jload(P.PATHS["kimi_mcp"]))), "Kimi Code")
     return cfg_toml
+
+
 def count_in(folder, test):
     return sum(1 for p in folder.iterdir() if test(p)) if folder.is_dir() else 0
 
@@ -155,18 +157,19 @@ def report_skills(cfg_toml):
     print("\n== Skill hub + agents")
     n_hub = count_in(catalog.HUB, catalog.is_skill_dir)
     line(n_hub > 0, "~/.skills", f"{n_hub} skills")
-    for label, base in [("Claude links", P.PATHS["claude_skills"]), ("Codex links", P.PATHS["codex_skills"])]:
-        n = count_in(base, P.is_link)
-        line(n > 0, label, f"{n} links")
+    for provider, label in (("claude", "Claude links"), ("codex", "Codex links")):
+        n = count_in(P.PATHS[f"{provider}_skills"], P.is_link)
+        tool_line(provider, n > 0, label, f"{n} links")
     agy_skills = jload(P.PATHS["agy_skills_json"]) or {}
-    line(any(e.get("path", "").endswith("/.skills") for e in agy_skills.get("entries", [])), "Antigravity skills.json")
+    tool_line("antigravity", any(e.get("path", "").endswith("/.skills") for e in agy_skills.get("entries", [])),
+              "Antigravity skills.json")
     cat = jload(catalog.CATALOG) or {}
     line(bool(cat.get("skills")), "catalog.json", f"{len(cat.get('skills', []))} skills, generated {cat.get('generated', '-')}")
     ca = list(P.PATHS["claude_agents"].glob("*-worker-*.md")) if P.PATHS["claude_agents"].is_dir() else []
-    line(len(ca) > 0, "Claude worker agents", f"{len(ca)}")
-    line("[agents." in cfg_toml, "Codex worker roles", f"{cfg_toml.count('[agents.')}")
+    tool_line("claude", len(ca) > 0, "Claude worker agents", f"{len(ca)}")
+    tool_line("codex", "[agents." in cfg_toml, "Codex worker roles", f"{cfg_toml.count('[agents.')}")
     n_agy = count_in(P.PATHS["agy_agents"], lambda p: (p / "agent.md").is_file())
-    line(n_agy > 0, "Antigravity worker agents", f"{n_agy}")
+    tool_line("antigravity", n_agy > 0, "Antigravity worker agents", f"{n_agy}")
 
 
 def report_command():
@@ -262,8 +265,10 @@ def report_targets():
 
 
 def report_interpreters(claude_settings, cfg_toml):
-    print("\n== Interpreter used by hooks and MCP")
-    for label, exe in interpreters(claude_settings, cfg_toml):
+    found = interpreters(claude_settings, cfg_toml)
+    if found:
+        print("\n== Interpreter used by hooks and MCP")
+    for label, exe in found:
         line(Path(exe).is_file(), label, exe if Path(exe).is_file() else
              f"{exe} is gone (Python updated or removed?) - re-run: {P.command_hint('setup --yes')}")
 
@@ -274,7 +279,9 @@ def report_sync():
     print("\n== Generated files (tab completion, agents, skill catalog"
           + (", docs/cli.md, pre-commit hook)" if sync.is_checkout() else ")"))
     for label, stale, detail in sync.items(apply=False):
-        line(not stale, label, detail + (f" - run: {P.command_hint('sync')}" if stale else ""))
+        optional = label in sync.LOCAL_SETTINGS and not detail.startswith("failed")
+        hint = f" - {'only to change trirouter itself' if optional else 'run'}: {P.command_hint('sync')}" if stale else ""
+        line(not stale or optional, label, detail + hint)
 
 
 def report_remote(cfg):
@@ -390,7 +397,7 @@ def report_activity():
     for p, ts in sorted(last.items()):
         line(True, f"last {p} prompt", ts)
     if not last:
-        line(False, "no routed prompt logged yet")
+        line(True, "no routed prompt logged yet", "start a new session in a connected tool")
     sub_log = STATE / "logs" / "subagents.jsonl"
     if not sub_log.exists():
         line(True, "Delegation compliance", "no SubagentStart data yet")

@@ -721,12 +721,14 @@ def launcher_status():
     present = launcher_py_path().is_file() and (not P.IS_WINDOWS or launcher_cmd_path().is_file())
     if not present:
         return False, f"missing - run: {P.command_hint('setup --yes')}"
+    advice = f"run: {P.command_hint('setup --yes')}"
     try:
-        on_path = path_has(user_path_read()[0], BIN) if P.IS_WINDOWS else (
-            _posix_link_state() == "ok" and posix_path_has(LOCAL_BIN))
+        on_path = path_has(user_path_read()[0], BIN) if P.IS_WINDOWS else _posix_link_state() == "ok"
     except OSError:
         on_path = False
+    if on_path and not P.IS_WINDOWS and not posix_path_has(LOCAL_BIN):  # setup never edits the PATH line of a profile
+        on_path, advice = False, f"add this line to your shell profile: {PROFILE_LINE}"
     where = launcher_cmd_path() if P.IS_WINDOWS else launcher_py_path()
     if not on_path:
-        return False, f"{where} is installed, but not on PATH - run: {P.command_hint('setup --yes')}"
+        return False, f"{where} is installed, but not on PATH - {advice}"
     return True, f"{where} (on PATH)"

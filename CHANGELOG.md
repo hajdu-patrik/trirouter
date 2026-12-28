@@ -80,6 +80,9 @@ change, what changed rather than how; dates are ISO 8601.
   (setuptools 77 or newer); the test extra needs pytest 9.
 
 ### Fixed
+- `doctor` no longer reports missing parts of tools that are not installed, the git hook only trirouter's developers need or
+  a fresh, unused install as problems, and names the PATH line to add on macOS and Linux.
+- `setup --dry-run` no longer warns about folders that the real run creates.
 - The daily model check drops retired Antigravity models also when all of them were replaced at once.
 - Antigravity routes a prompt that its transcript does not hold yet, and leaves its subagents' own calls alone.
 - cli-bridge says until when a tool has no quota left.

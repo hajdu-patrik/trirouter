@@ -2,6 +2,7 @@
 import datetime
 import json
 import re
+import sys
 
 import pytest
 
@@ -172,3 +173,145 @@ def test_setup_fills_empty_sections_and_names_a_file_it_cannot_read(machine, cap
     w = integrations.install(apply=True, launcher=False)
     assert w.failed == 1 and f"[FAIL] {machine['codex_config']} is not readable as UTF-8" in capsys.readouterr().out
     assert integrations.has_router_hooks(machine["claude_settings"]) and machine["codex_config"].read_bytes() == b"# caf\xe9\n"
+
+
+@pytest.fixture
+def only_claude(machine, tmp_path, monkeypatch):
+    """A computer with nothing but Claude Code, before trirouter is set up."""
+    from trirouter import catalog, hub, sync
+    from trirouter.discovery import core
+    monkeypatch.setattr(P, "find_exe", lambda exe: "/bin/claude" if exe == "claude" else None)
+    monkeypatch.setattr(P, "run", lambda argv, **_k: (0, '{"loggedIn": true}' if "auth" in argv else "2.1.357 (Claude Code)"))
+    monkeypatch.setattr(core, "STATE_DIR", tmp_path / "state")
+    monkeypatch.setattr(doctor, "STATE", tmp_path / "state")
+    monkeypatch.setattr(sync, "is_checkout", lambda: False)
+    monkeypatch.setattr(integrations, "launcher_status", lambda: (True, "on PATH"))
+    for key in ("claude_skills", "codex_skills", "agy_skills_json", "claude_agents", "agy_agents"):
+        monkeypatch.setitem(P.PATHS, key, tmp_path / key)
+    monkeypatch.setattr(hub, "CLAUDE_AGENTS", tmp_path / "claude_agents")
+    return catalog
+
+
+def problems(out):
+    return [line[6:40].strip() for line in out.splitlines() if line.startswith("[!!]")]
+
+
+def test_a_tool_that_is_not_installed_is_never_a_problem(only_claude, tmp_path, capsys):
+    doctor.main()
+    out = capsys.readouterr().out
+    assert problems(out) == ["hook shim", "Claude prompt/stop/session hooks", "Claude desktop (Chat/Cowork)", "~/.skills",
+                             "Claude links", "catalog.json", "Claude worker agents"]
+    assert "2.1.357 (Claude Code)  logged in" in out and "== Interpreter" not in out
+    integrations.SHIM_HOOK.parent.mkdir(parents=True, exist_ok=True)
+    integrations.SHIM_HOOK.write_text("", encoding="utf-8")
+    P.PATHS["claude_settings"].write_text(json.dumps(hooks("claude", integrations.HOOK_EVENTS["claude"])), encoding="utf-8")
+    (tmp_path / "desktop.json").write_text(json.dumps({"mcpServers": {integrations.MCP_NAME: {"command": sys.executable}}}),
+                                          encoding="utf-8")
+    skill = only_claude.HUB / "demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: demo\ndescription: d\n---\n", encoding="utf-8")
+    only_claude.write_catalog(only_claude.build_catalog({}))
+    (tmp_path / "claude_agents").mkdir()
+    (tmp_path / "claude_agents" / "opus-worker-high.md").write_text("mine", encoding="utf-8")
+    doctor.main()
+    assert problems(capsys.readouterr().out) == ["Claude links"]  # the test links nothing
+
+
+def test_the_git_hook_only_developers_need_is_no_problem(monkeypatch, capsys):
+    from trirouter import sync
+    monkeypatch.setattr(sync, "items", lambda apply: [("pre-commit hook", True, "core.hooksPath not set to .githooks"),
+                                                      ("worker agents", True, "2 change(s) pending")])
+    doctor.report_sync()
+    out = capsys.readouterr().out
+    assert problems(out) == ["worker agents"] and "only to change trirouter itself" in out
+
+
+def test_an_old_claude_code_is_named(monkeypatch, capsys):
+    monkeypatch.setattr(P, "detect", lambda: {"claude": {"provider": "claude", "label": "Claude Code", "installed": True,
+                                                         "version": "2.1.200 (Claude Code)", "logged_in": False}})
+    doctor.report_tools()
+    out = capsys.readouterr().out
+    assert "NOT logged in" in out and problems(out) == ["Claude Code version"]
+
+
+@pytest.mark.parametrize("status,ok,words", [
+    ({"transport": "http", "token": "mismatch"}, False, "another token"),
+    ({"transport": "http", "token": "ok", "running": True, "pid": 7, "port": 1, "latency_ms": 3}, True, "daemon pid 7"),
+    ({"transport": "http", "token": "ok", "running": False, "port": 1}, False, "no daemon on"),
+])
+def test_transport_line(monkeypatch, capsys, status, ok, words):
+    from trirouter import daemon
+    monkeypatch.setattr(daemon, "transport", lambda: "http")
+    monkeypatch.setattr(daemon, "status", lambda: status)
+    doctor.report_transport()
+    out = capsys.readouterr().out
+    assert words in out and out.startswith("[OK]" if ok else "[!!]")
+
+
+def test_stored_keys_are_described_never_shown(tmp_path, monkeypatch, capsys):
+    from trirouter import secret
+    monkeypatch.setattr(doctor, "STATE", tmp_path)
+    monkeypatch.setattr(secret, "mode_is_private", lambda path: False)
+    for protected, state, words in ((False, secret.PLAIN, "readable by others"), (True, secret.PLAIN, "protect it with"),
+                                    (True, secret.PROTECTED, "this account only"), (True, secret.UNREADABLE, "set it again")):
+        monkeypatch.setattr(secret, "protection_available", lambda protected=protected: protected)
+        monkeypatch.setattr(secret, "status", lambda value, state=state: state if value else secret.NONE)
+        doctor.report_keys({"typesafe_api_key": "topsecret"})
+        out = capsys.readouterr().out
+        assert words in out and "Stored key (typesafe)" in out and "topsecret" not in out
+
+
+def test_last_model_check_names_what_could_not_be_checked(monkeypatch, capsys):
+    from trirouter import discovery
+    monkeypatch.setattr(discovery, "last_check", lambda: ("2026-12-28T10:00:00", True, {
+        "claude": {"status": "checked"}, "codex": {"status": "unchecked"}}))
+    doctor.report_discovery({"model_discovery": {"auto": False}})
+    assert re.search(r"off .*last 2026-12-28 10:00:00, models changed; could not check codex", capsys.readouterr().out)
+
+
+def test_a_launcher_off_the_path_is_told_the_line_to_add(monkeypatch):
+    monkeypatch.setattr(P, "IS_WINDOWS", False)
+    integrations.launcher_py_path().parent.mkdir(parents=True, exist_ok=True)
+    integrations.launcher_py_path().write_text("", encoding="utf-8")
+    monkeypatch.setattr(integrations, "_posix_link_state", lambda: "ok")
+    monkeypatch.setattr(integrations, "posix_path_has", lambda folder: False)
+    ok, detail = integrations.launcher_status()
+    assert not ok and integrations.PROFILE_LINE in detail and "setup" not in detail
+
+
+@pytest.mark.parametrize("applied,providers,missing", [
+    (False, ("claude", "codex"), []), (True, ("claude",), ["claude", "hub"]), (True, ("claude", "codex"), ["claude", "codex", "hub"])])
+def test_setup_names_only_folders_that_should_exist(tmp_path, monkeypatch, capsys, applied, providers, missing):
+    from trirouter import hub
+    for name, folder in (("CLAUDE_SKILLS", "claude"), ("CODEX_SKILLS", "codex"), ("HUB", "hub")):
+        monkeypatch.setattr(hub, name, tmp_path / folder)
+    monkeypatch.setattr(hub, "APPLY", applied)
+    monkeypatch.setattr(hub, "PROVIDERS", providers)
+    hub.cmd_doctor(brief=True)
+    assert capsys.readouterr().out.splitlines() == [f"[WARN] missing: {tmp_path / name}" for name in missing]
+
+
+@pytest.mark.parametrize("provider,answers,logged_in", [
+    ("claude", {"auth": (0, 'note\n{"loggedIn": false}')}, False), ("claude", {"auth": (1, "error")}, None),
+    ("codex", {"login": (0, "Logged in using ChatGPT")}, True), ("codex", {"login": (1, "Not logged in")}, False),
+    ("antigravity", {"models": (0, "Fetching\ngemini-helium-low Gemini Helium (Low)")}, True),
+    ("antigravity", {"models": (1, "Please sign in")}, False), ("antigravity", {"models": (None, "TimeoutExpired")}, None),
+    ("kimi", {}, None),
+])
+def test_detect_reads_each_tools_login(monkeypatch, provider, answers, logged_in):
+    monkeypatch.setattr(P, "find_exe", lambda exe: f"/bin/{exe}")
+    monkeypatch.setattr(P, "run", lambda argv, **_k: answers.get(argv[1], (0, "1.2.3\nmore")))
+    info = P.detect_one(provider)
+    assert info["installed"] and info["version"] == "1.2.3" and info["logged_in"] is logged_in
+
+
+def test_find_exe_looks_where_a_fresh_install_lands(tmp_path, monkeypatch):
+    monkeypatch.setattr(P, "which", lambda name: None)
+    monkeypatch.setattr(P, "HOME", tmp_path)
+    monkeypatch.setattr(P, "CLAUDE_HOME", tmp_path / ".claude")
+    assert P.find_exe("agy") is None and P.find_exe("codex") is None
+    for name, exe in (("agy", "agy"), ("claude", "claude.exe" if P.IS_WINDOWS else "claude")):
+        target = tmp_path / ".local" / "bin" / exe
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("", encoding="utf-8")
+        assert P.find_exe(name) == str(target)

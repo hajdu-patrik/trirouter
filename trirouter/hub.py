@@ -412,10 +412,10 @@ def _check_skill_folder(base):
 
 def cmd_doctor(brief=False):
     problems = 0
-    for base in (CLAUDE_SKILLS, CODEX_SKILLS, HUB):
+    for provider, base in (("claude", CLAUDE_SKILLS), ("codex", CODEX_SKILLS), (None, HUB)):
         if base.is_dir():
             problems += _check_skill_folder(base)
-        else:
+        elif (APPLY or not brief) and (not provider or provider in PROVIDERS):  # a preview has not created it yet
             print(f"[WARN] missing: {base}")
     if brief:
         if problems:
