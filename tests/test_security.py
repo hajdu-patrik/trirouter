@@ -34,9 +34,12 @@ from trirouter import (
 
 
 def _load_ask_cli():
+    """No bytecode is left behind: the skill folder is linked into the hub, and skill scanners flag a __pycache__."""
     spec = importlib.util.spec_from_file_location("ask_cli_mod", P.PKG / "skills" / "cli-bridge" / "ask_cli.py")
     mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sys, "dont_write_bytecode", True)
+        spec.loader.exec_module(mod)
     return mod
 
 
@@ -473,6 +476,23 @@ def test_ask_cli_takes_the_cli_along_when_it_is_terminated(tmp_path):
                 time.sleep(0.1)
     finally:
         proc.kill()
+
+
+def test_ask_cli_keeps_claudes_credentials_from_the_other_vendor(tmp_path, monkeypatch):
+    ask = _load_ask_cli()
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY"):
+        monkeypatch.setenv(name, "x")
+    monkeypatch.delenv("ROUTER_MODE", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_REMOTE", raising=False)
+    seen = {}
+    monkeypatch.setattr(ask, "find", lambda name: "codex")
+    monkeypatch.setattr(ask, "read_prompt", lambda path: "hello")
+    monkeypatch.setattr(ask, "note_limit", lambda tool, end: None)
+    monkeypatch.setattr(ask, "run_cli", lambda argv, stdin, env: seen.update(env) or (0, b"", b""))
+    monkeypatch.setattr("sys.argv", ["ask_cli.py", "codex"])
+    assert ask.main() == 0
+    assert not {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"} & set(seen)
+    assert seen["OPENAI_API_KEY"] == "x" and seen["TRIROUTER_NESTED"] == "1" and "PATH" in {name.upper() for name in seen}
 
 
 def test_ask_cli_never_starts_the_projects_own_agy(tmp_path, monkeypatch):

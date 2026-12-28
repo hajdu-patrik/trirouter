@@ -21,6 +21,7 @@ LIMIT_RE = re.compile(r"^.{0,40}(?:error|you've hit|limit reached|exceeded|429).
 LIMIT_WORDS_RE = re.compile(r"usage limit|rate limit|quota|too many requests", re.I)
 LIMIT_AT_RE = re.compile(r"again at (?:([a-z]{3})[a-z]* (\d{1,2})[a-z]{0,2},? (\d{4}),? )?(\d{1,2})(?::(\d\d))? ?([ap])m", re.I)
 LIMIT_IN_RE = re.compile(r"again in ((?:\d+(?:\.\d+)? ?[a-z]+[ ,]*){1,4})", re.I)
+CLAUDE_CREDENTIAL_RE = re.compile(r"ANTHROPIC_|CLAUDE_CODE_OAUTH_TOKEN", re.I)  # not for the other vendor's CLI
 MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 UNITS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
 SHORT_LIMIT_S = 60      # a pause this short is over before the next prompt: the quota is not used up
@@ -86,7 +87,7 @@ def _is_temp_prompt_file(path):
 
 def read_prompt(prompt_file):
     """The prompt text: the file's content (removed once read), else stdin. Only a temp file is ever read: it goes to
-    another vendor, so an injected `--prompt-file ~/.ssh/id_rsa` must fail."""
+    another vendor, so an injected path to a private file must fail."""
     if prompt_file:
         prompt_file = Path(prompt_file)
         if not _is_temp_prompt_file(prompt_file):
@@ -150,7 +151,7 @@ def run_cli(argv, stdin, env):
     a survivor would keep the pipes open. Its own session (POSIX) misses the caller's SIGTERM / SIGHUP: passed on too."""
     if os.name != "nt":
         for signum in (signal.SIGTERM, signal.SIGHUP):
-            if signal.getsignal(signum) == signal.SIG_DFL:  # nohup ignores SIGHUP: keep that
+            if signal.getsignal(signum) == signal.SIG_DFL:  # one the caller ignores stays ignored
                 signal.signal(signum, lambda num, _frame: sys.exit(128 + num))
     proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, env=env, start_new_session=os.name != "nt")
@@ -193,7 +194,7 @@ def main():
         print("cli-bridge: empty prompt.", file=sys.stderr)
         return 2
     argv, stdin = build(a.tool, exe, a.model, a.effort, prompt)
-    env = os.environ.copy()
+    env = {name: value for name, value in os.environ.items() if not CLAUDE_CREDENTIAL_RE.match(name)}
     env["TRIROUTER_NESTED"] = "1"  # the CLI's own trirouter hooks must not route this prompt a second time
     try:
         code, out, err = run_cli(argv, stdin, env)

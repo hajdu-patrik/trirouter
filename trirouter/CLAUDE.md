@@ -77,8 +77,9 @@ Module map, the traps the code does not show, and what was verified about the to
   `skills.json` paths must be absolute and links inside an entry are not followed; hooks run through `cmd /c`, so the
   hook calls the space-free shim. `PreInvocation` fires before every model call: `lastUserInput` holds the prompt each
   time (empty in a subagent, whose `rootConversationId` differs), `invocationNum` starts again at 0 after a subagent's
-  answer, and the transcript (a `USER_INPUT` line with `<USER_REQUEST>`) can lag behind. Its documentation calls
-  `ephemeralMessage` deprecated for `systemMessage`, which stays in the history.
+  answer, and the transcript (a `USER_INPUT` line with `<USER_REQUEST>`) can lag behind. The hook
+  injects `{"systemMessage": {"systemMessage": text}}` (`ephemeralMessage` is deprecated): it stays in the history, so only a
+  turn's first call may get one.
 - Kimi Code (2.9.1): hooks live in `~/.kimi-code/config.toml` (`KIMI_CODE_HOME` moves it), run through the shell, and get the
   prompt as a list of content parts; `additionalContext` reaches the model. Subagents inherit the session's model and thinking
   level, an agent file cannot pin either, so there are no Kimi workers. `kimi doctor` validates the file.

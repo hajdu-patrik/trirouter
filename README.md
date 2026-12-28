@@ -119,7 +119,8 @@ handed to another. Before a third-party skill is linked, [SkillSpector](https://
 (optional, `uv tool install git+https://github.com/NVIDIA/skillspector.git`) scans it: `SAFE` and `CAUTION` are
 linked, `DO_NOT_INSTALL` skills are listed once and you choose which go to quarantine (`~/.trirouter/quarantine`,
 deleted after 3 days; `trirouter quarantine` lists and restores them). Static analysis flags legitimate skills
-too (7 of the 19 `anthropics/skills`), hence the question; `--allow-skill` and `--accept-flagged` remember your
+too (7 of the 19 `anthropics/skills`, and the bundled `cli-bridge`, whose job is to start another vendor's CLI with your
+environment minus Claude's credentials), hence the question; `--allow-skill` and `--accept-flagged` remember your
 answer. `"skillscan": {"strict": true}` in `config.json` also blocks every skill that was not scanned. `--catalog-only=gke-*` keeps rarely used skills out of every session while the router still finds them.
 
 ---

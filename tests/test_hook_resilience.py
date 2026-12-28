@@ -240,7 +240,7 @@ def test_antigravity_reads_only_the_transcript_tail(tmp_path, monkeypatch, capsy
     assert transcript.stat().st_size > hooks.TRANSCRIPT_TAIL_BYTES
     out = run_main(monkeypatch, capsys, "PreInvocation", {"transcriptPath": str(transcript), "conversationId": "c"},
                    provider="antigravity")
-    assert "task=test" in json.loads(out)["injectSteps"][0]["ephemeralMessage"]
+    assert "task=test" in json.loads(out)["injectSteps"][0]["systemMessage"]["systemMessage"]
     assert run_main(monkeypatch, capsys, "PreInvocation", {"transcriptPath": str(transcript), "conversationId": "c"},
                     provider="antigravity") == ""  # the same turn (keyed by its text without a step index)
 

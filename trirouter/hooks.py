@@ -185,7 +185,7 @@ def extract_prompt(raw, provider):
 def render(text, hook_event_name, provider):
     """The hook output that injects `text` as context; ASCII-escaped JSON is safe for any console code page."""
     if provider == "antigravity":
-        return json.dumps({"injectSteps": [{"ephemeralMessage": text}]})
+        return json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": text}}]})
     return json.dumps({"hookSpecificOutput": {"hookEventName": hook_event_name, "additionalContext": text}})
 
 

@@ -46,6 +46,7 @@ change, what changed rather than how; dates are ISO 8601.
 
 ### Changed
 - Antigravity routes to the current Gemini models (Helium, Hydrogen, Neon, Carbon) instead of the retired ones.
+- Antigravity gets its routing line as a system message, once per turn, instead of the deprecated ephemeral message.
 - A tool that is switched off, not installed or out of quota is no longer named for a cross-check or a hand-over; an
   override tag such as `#codex` still reaches it.
 - Without JEV, everyday Hungarian and English requests (dictated, without accents, about what is on the screen) get the
@@ -87,6 +88,7 @@ change, what changed rather than how; dates are ISO 8601.
 - A pasted log of megabytes is routed about twice as fast, so its safety question is not lost on a busy machine.
 - The safety question also comes for payments, orders and messages that mention a local or test address.
 - An Antigravity request repeated after a very long turn gets its routing and safety question again.
+- `cli-bridge` no longer passes Claude's API key and login token on to the Codex or Antigravity CLI.
 - Models downloaded from other people's Ollama namespaces and Hugging Face count as local.
 - `trirouter uninstall` also removes the generated worker agents, Codex's roles and the hook daemon.
 - Setup keeps what you wrote yourself: Codex MCP settings next to ours, your own Codex roles, Antigravity hooks and skill

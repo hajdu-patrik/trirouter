@@ -339,7 +339,7 @@ def test_hook_antigravity_reads_transcript_once_per_turn(monkeypatch, capsys, tm
                                          "</ADDITIONAL_METADATA>"}) + "\n", encoding="utf-8")
     payload = {"conversationId": "c1", "transcriptPath": str(tr), "invocationNum": 1}
     out = run(monkeypatch, capsys, "antigravity", "PreInvocation", payload)
-    msg = out["injectSteps"][0]["ephemeralMessage"]
+    msg = out["injectSteps"][0]["systemMessage"]["systemMessage"]
     assert "task=test" in msg
     assert "Respond in Hungarian." in msg
     assert run(monkeypatch, capsys, "antigravity", "PreInvocation", {**payload, "invocationNum": 2}) is None
@@ -354,7 +354,7 @@ def test_hook_antigravity_plan_mode_prompt_is_routed(monkeypatch, capsys, tmp_pa
                               "content": "<USER_REQUEST>\n/plan Write pytest tests for the parser\n</USER_REQUEST>"}) + "\n",
                   encoding="utf-8")
     out = run(monkeypatch, capsys, "antigravity", "PreInvocation", {"conversationId": "p1", "transcriptPath": str(tr)})
-    assert "task=test" in out["injectSteps"][0]["ephemeralMessage"]
+    assert "task=test" in out["injectSteps"][0]["systemMessage"]["systemMessage"]
 
 
 def test_hook_antigravity_routes_last_user_input_before_the_transcript_has_it(monkeypatch, capsys, tmp_path):
@@ -369,10 +369,10 @@ def test_hook_antigravity_routes_last_user_input_before_the_transcript_has_it(mo
         tr.write_text("".join(json.dumps({"step_index": i, "type": "USER_INPUT", "content": f"<USER_REQUEST>{text}</USER_REQUEST>"})
                               + "\n" for i, text in steps), encoding="utf-8")
 
-    assert "task=test" in call()["injectSteps"][0]["ephemeralMessage"]
+    assert "task=test" in call()["injectSteps"][0]["systemMessage"]["systemMessage"]
     transcript((0, "/plan Write pytest tests for the parser"))
     assert call(invocationNum=1) is None and call() is None  # invocationNum starts again after a subagent's answer
-    assert "task=code" in call(lastUserInput="Fix the bug in the login function")["injectSteps"][0]["ephemeralMessage"]
+    assert "task=code" in call(lastUserInput="Fix the bug in the login function")["injectSteps"][0]["systemMessage"]["systemMessage"]
     transcript((0, "Write pytest tests for the parser"), (9, "Write pytest tests for the parser"))
     assert call() is not None and call() is None  # the same words again, a new turn
     assert call(lastUserInput="Thanks for that") is not None
@@ -394,7 +394,7 @@ def test_the_same_antigravity_prompt_after_a_long_turn_is_routed_again(monkeypat
     tr.write_text(said[0] + output, encoding="utf-8")
     assert call() is None
     tr.write_text(said[0] + output + said[1], encoding="utf-8")
-    assert "SAFETY" in call()["injectSteps"][0]["ephemeralMessage"] and call() is None
+    assert "SAFETY" in call()["injectSteps"][0]["systemMessage"]["systemMessage"] and call() is None
 
 
 def test_hook_antigravity_leaves_subagents_alone(monkeypatch, capsys, tmp_path):
